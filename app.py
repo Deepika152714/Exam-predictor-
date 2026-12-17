@@ -150,28 +150,15 @@ with tab1:
 
                         prev_sample = ", ".join(list(seen_questions)[-15:]) if seen_questions else "None"
 
-                        source_instruction = (
-                            f"கீழே கொடுக்கப்பட்டுள்ள ஒரிஜினல் வினாத்தாள் PDF உரையிலிருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான அசல் கேள்விகளை அப்படியே மாறாமல் எடு:\n{pdf_text[b*12000:(b+1)*15000]}"
-                            if use_uploaded_pdf else
-                            f"TNPSC / SSC / RRB அதிகாரப்பூர்வ இணையதள (Official Website) முந்தைய ஆண்டு வினாத்தாள்களை (2015–2026) பகுப்பாய்வு செய்து, {paper_year}-ஆம் ஆண்டு நடைபெற்ற {exam_label} தேர்வின் தரம் மற்றும் பாடத்திட்டத்தின்படி '{focus_area}' பகுதியில் இருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான 25 முற்றிலும் புதிய, தனித்துவமான கேள்விகளை உருவாக்கு. ஏற்கனவே கேட்கப்பட்ட இந்தக் கேள்விகளைத் திரும்பக் கேட்காதே (NO REPEATS): [{prev_sample}]"
-                        )
+                        if use_uploaded_pdf:
+                            source_instruction = f"கீழே கொடுக்கப்பட்டுள்ள ஒரிஜினல் வினாத்தாள் PDF உரையிலிருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான அசல் கேள்விகளை அப்படியே மாறாமல் எடு:\n{pdf_text[b*12000:(b+1)*15000]}"
+                        else:
+                            source_instruction = f"TNPSC / SSC / RRB அதிகாரப்பூர்வ இணையதள (Official Website) முந்தைய ஆண்டு வினாத்தாள்களை (2015–2026) பகுப்பாய்வு செய்து, {paper_year}-ஆம் ஆண்டு நடைபெற்ற {exam_label} தேர்வின் தரம் மற்றும் பாடத்திட்டத்தின்படி '{focus_area}' பகுதியில் இருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான 25 முற்றிலும் புதிய, தனித்துவமான கேள்விகளை உருவாக்கு. ஏற்கனவே கேட்கப்பட்ட இந்தக் கேள்விகளைத் திரும்பக் கேட்காதே (NO REPEATS): [{prev_sample}]"
 
-                        paper_prompt = f"""
-                        நீ இந்திய போட்டித் தேர்வு (TNPSC / SSC / RRB) அதிகாரப்பூர்வ வினாத்தாள் ஆய்வாளர்.
-                        மொழி: {lang}.
-                        {source_instruction}
+                        paper_prompt = f"""நீ இந்திய போட்டித் தேர்வு (TNPSC / SSC / RRB) அதிகாரப்பூர்வ வினாத்தாள் ஆய்வாளர். மொழி: {lang}. {source_instruction}
+கண்டிப்பாக கீழ்க்கண்ட JSON Array வடிவத்தில் மட்டுமே 25 கேள்விகளைக் கொடு (வேறு எந்த உரையும் வேண்டாம்):
+[{{"q_no": {start_num}, "question": "கேள்வி முழுமையாக?", "options": ["Option A பதில்", "Option B பதில்", "Option C பதில்", "Option D பதில்"], "ans": "A", "explanation": "சரியான விடைக்கான 1-2 வரி விளக்கம்"}}]"""
 
-                        கண்டிப்பாக கீழ்க்கண்ட JSON Array வடிவத்தில் மட்டுமே 25 கேள்விகளைக் கொடு (வேறு எந்த உரையும் வேண்டாம்):
-                        [
-                          {{
-                            "q_no": {start_num},
-                            "question": "கேள்வி முழுமையாக?",
-                            "options": ["Option A பதில்", "Option B பதில்", "Option C பதில்", "Option D பதில்"],
-                            "ans": "A",
-                            "explanation": "சரியான விடைக்கான 1-2 வரி விளக்கம்"
-                          }}
-                        ]
-                        """
                         raw_res = generate_smart(api_key, paper_prompt, is_json=True)
                         batch_data = json.loads(raw_res)
 
@@ -196,5 +183,10 @@ with tab1:
         p_title = st.session_state["official_paper_title"]
 
         st.divider()
-        view_mode = st.radio(
-            "📌 எவ்வாறு பார்க்க விரும்புகிறீர்கள்?",
+        view_mode = st.radio("📌 எவ்வாறு பார்க்க விரும்புகிறீர்கள்?", ["🎯 Instant Live Quiz (கிளிக் செய்த உடனே Right/Wrong + இறுதியில் % Score)", "📄 Question Paper & Answer Key (படிக்க & PDF டவுன்லோட்)"], horizontal=True)
+
+        if view_mode.startswith("🎯"):
+            st.markdown(f"### 🎯 Instant Live Quiz: {p_title} (மொத்த கேள்விகள்: {len(qs_list)})")
+            st.caption("💡 ஒவ்வொரு கேள்விக்கும் பதிலைத் தேர்ந்தெடுத்த உடனேயே அது **சரியா (✅) அல்லது தவறா (❌)** எனக் காட்டும்!")
+
+            correct_count = 0
