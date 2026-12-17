@@ -29,7 +29,7 @@ with st.sidebar:
     st.divider()
     uploaded_files = st.file_uploader("📄 ஒரிஜினல் வினாத்தாள் PDF (Optional)", type="pdf", accept_multiple_files=True)
 
-target_exam = custom_query if custom_query.strip() != "" else exam_choice
+target_exam = custom_query.strip() if custom_query.strip() != "" else exam_choice
 current_year = datetime.date.today().year
 
 def get_pdf_text(files):
@@ -86,7 +86,6 @@ def create_pdf_bytes(title, content_text):
     pdf.multi_cell(0, 6, clean_text.encode('latin-1', 'replace').decode('latin-1'))
     return bytes(pdf.output())
 
-# 7 முக்கிய Tabs
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "📜 2015–2026 Official Papers & Live Quiz",
     "🔮 மாடல் & 2026+ கணிப்பு",
@@ -102,7 +101,7 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
 # ==========================================
 with tab1:
     st.subheader("📜 2015 – 2026 Official Question Papers (Instant Answer Quiz + % Score)")
-    st.info("Official Website வினாத்தாள் தரத்தில் (TNPSC/SSC/RRB) **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்!")
+    st.info("Official Website வினாத்தாள் தரத்தில் **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்!")
 
     col_p1, col_p2, col_p3 = st.columns(3)
     with col_p1:
@@ -128,9 +127,12 @@ with tab1:
                 batches = paper_q_count // batch_size
                 progress_bar = st.progress(0)
                 status_text = st.empty()
-                exam_label = f"{target_exam} {paper_shift}".strip()
 
-                # ஒவ்வொரு Batch-க்கும் வெவ்வேறு பாடப்பிரிவுகளை ஒதுக்கி Repeat ஆவதைத் தடுத்தல்
+                if paper_shift.strip() and paper_shift.strip().lower() not in target_exam.lower():
+                    exam_label = f"{target_exam} - {paper_shift.strip()}"
+                else:
+                    exam_label = target_exam
+
                 subject_focus_list = [
                     "Indian Polity, Constitution & Current Affairs",
                     "Indian History, National Movement & Culture (Unit 8/9 for TNPSC)",
@@ -192,6 +194,4 @@ with tab1:
                 except Exception as e:
                     st.error(f"வினாத்தாள் உருவாக்குவதில் பிழை: {e}")
 
-    # வினாத்தாள் தயாரானதும் Instant Quiz & Question Paper Mode
-    if "official_paper_qs" in st.session_state and len(st.session_state["official_paper_qs"]) > 0:
-        qs_list = st.session_state["official_paper_qs"]
+    # வினாத்தாள் தயாரானதும் கீழே உடனடியாக Quiz & Question Paper காட்டுதல்
