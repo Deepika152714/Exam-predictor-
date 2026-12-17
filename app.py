@@ -96,9 +96,6 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "📝 Instant Practice Quiz"
 ])
 
-# ==========================================
-# TAB 1: 2015 - 2026 OFFICIAL QUESTION PAPERS + INSTANT FEEDBACK QUIZ + PERCENTAGE
-# ==========================================
 with tab1:
     st.subheader("📜 2015 – 2026 Official Question Papers (Instant Answer Quiz + % Score)")
     st.info("Official Website வினாத்தாள் தரத்தில் **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்!")
@@ -119,7 +116,7 @@ with tab1:
         else:
             pdf_text = get_pdf_text(uploaded_files) if use_uploaded_pdf else ""
             if use_uploaded_pdf and not pdf_text.strip():
-                st.error("⚠️ Sidebar-ல் PDF எதுவும் அப்லோட் செய்யப்படவில்லை! PDF அப்லோட் செய்யவும் அல்லது Checkbox-ஐ அன்டிக் செய்யவும்.")
+                st.error("⚠️ Sidebar-ல் PDF எதுவும் அப்லோட் செய்யப்படவில்லை!")
             else:
                 all_questions = []
                 seen_questions = set()
@@ -194,4 +191,10 @@ with tab1:
                 except Exception as e:
                     st.error(f"வினாத்தாள் உருவாக்குவதில் பிழை: {e}")
 
-    # வினாத்தாள் தயாரானதும் கீழே உடனடியாக Quiz & Question Paper காட்டுதல்
+    if "official_paper_qs" in st.session_state and len(st.session_state["official_paper_qs"]) > 0:
+        qs_list = st.session_state["official_paper_qs"]
+        p_title = st.session_state["official_paper_title"]
+
+        st.divider()
+        view_mode = st.radio(
+            "📌 எவ்வாறு பார்க்க விரும்புகிறீர்கள்?",
