@@ -24,7 +24,7 @@ lang = st.radio("வினாக்கள் எந்த மொழியில�
 with st.expander("📄 உங்களிடம் பழைய வினாத்தாள் PDF இருந்தால் இங்கே அப்லோட் செய்யவும் (Optional)"):
     uploaded_files = st.file_uploader("PDF ஃபைல்களைத் தேர்ந்தெடுக்கவும்", type="pdf", accept_multiple_files=True)
 
-# PDF-ல் இருந்து எழுத்துக்களை எடுக்கும் பொதுவான பகுதி
+# PDF-ல் இருந்து எழுத்துக்களை எடுக்கும் பகுதி
 def get_pdf_text(files):
     text = ""
     if files:
@@ -33,6 +33,24 @@ def get_pdf_text(files):
             for page in reader.pages:
                 text += page.extract_text() + "\n"
     return text
+
+# Auto-Fallback வசதி: ஒரு மாடல் பிஸியாக இருந்தால் தானாக அடுத்த மாடலுக்கு மாறும்
+def generate_with_fallback(api_key, prompt):
+    client = genai.Client(api_key=api_key)
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
+    last_error = None
+    
+    for model_name in models_to_try:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt
+            )
+            return response.text
+        except Exception as e:
+            last_error = e
+            continue
+    raise last_error
 
 # இரண்டு தனித்தனி பிரிவுகள் (Tabs)
 tab1, tab2 = st.tabs(["🔮 கணிப்பு & Latest Pattern", "📜 15 வருட வினாத்தாள்கள் (With Answers)"])
@@ -48,8 +66,6 @@ with tab1:
             with st.spinner(f"'{target_exam}' தேர்வின் 15 வருட போக்கு மற்றும் தற்போதைய Pattern ஆய்வு செய்யப்படுகிறது..."):
                 try:
                     pdf_text = get_pdf_text(uploaded_files)
-                    client = genai.Client(api_key=api_key)
-                    
                     prompt = f"""
                     நீ இந்தியாவின் மிகச்சிறந்த போட்டித் தேர்வு (Competitive Exam) நிபுணர்.
                     தேர்வு / தலைப்பு: "{target_exam}"
@@ -71,12 +87,9 @@ with tab1:
 
                     {f"பயனர் அப்லோட் செய்த PDF தரவுகள்: {pdf_text[:35000]}" if pdf_text else ""}
                     """
-                    response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=prompt
-                    )
+                    result = generate_with_fallback(api_key, prompt)
                     st.success(f"✅ '{target_exam}' புதிய Pattern ஆய்வு முடிந்தது!")
-                    st.markdown(response.text)
+                    st.markdown(result)
                 except Exception as e:
                     st.error(f"பிழை ஏற்பட்டுள்ளது: {e}")
 
@@ -93,8 +106,6 @@ with tab2:
             with st.spinner(f"'{target_exam}' தேர்வின் கடந்த 15 வருட வினாத்தாள் தொகுப்பு தயாராகிறது..."):
                 try:
                     pdf_text = get_pdf_text(uploaded_files)
-                    client = genai.Client(api_key=api_key)
-                    
                     prompt = f"""
                     நீ இந்தியாவின் மிகச்சிறந்த போட்டித் தேர்வு (Competitive Exam) ஆசிரியர்.
                     தேர்வு / தலைப்பு: "{target_exam}"
@@ -111,11 +122,8 @@ with tab2:
 
                     {f"பயனர் அப்லோட் செய்த PDF வினாத்தாள் தரவுகளில் இருந்தும் கேள்விகளை எடு: {pdf_text[:35000]}" if pdf_text else ""}
                     """
-                    response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=prompt
-                    )
+                    result = generate_with_fallback(api_key, prompt)
                     st.success(f"✅ '{target_exam}' 15 வருட வினாத்தாள் தொகுப்பு தயார்!")
-                    st.markdown(response.text)
+                    st.markdown(result)
                 except Exception as e:
                     st.error(f"பிழை ஏற்பட்டுள்ளது: {e}")
