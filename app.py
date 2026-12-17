@@ -64,7 +64,7 @@ if st.button("🚀 முக்கிய வினாக்களைக் க�
                 """
 
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash",
                     contents=prompt
                 )
                 
