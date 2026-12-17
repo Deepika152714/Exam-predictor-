@@ -182,7 +182,5 @@ with tab5:
 
 with tab6:
     st.subheader("📝 Interactive Live Quiz & படிப்பதற்கான PDF Notes")
-    col1, col2 = st.columns([2, 1])
-    with col1:
-        quiz_topic = st.text_input("Quiz & Study PDF தலைப்பு:", value=f"{target_exam} - General Studies & Current Affairs")
-    with col2:
+    quiz_topic = st.text_input("Quiz & Study PDF தலைப்பு:", value=f"{target_exam} - General Studies & Current Affairs")
+    quiz_count = st.selectbox("கேள்விகள் எண்ணிக்கை:", [5, 10, 15], index=0)
