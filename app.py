@@ -1,3 +1,4 @@
+import time
 import streamlit as st
 from google import genai
 from pypdf import PdfReader
@@ -34,22 +35,39 @@ def get_pdf_text(files):
                 text += page.extract_text() + "\n"
     return text
 
-# Auto-Fallback வசதி: ஒரு மாடல் பிஸியாக இருந்தால் தானாக அடுத்த மாடலுக்கு மாறும்
-def generate_with_fallback(api_key, prompt):
+# உங்கள் API Key-க்கு வேலை செய்யும் மாடலைத் தானாகக் கண்டுபிடித்துப் பதிலளிக்கும் பகுதி
+def generate_smart(api_key, prompt):
     client = genai.Client(api_key=api_key)
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
-    last_error = None
     
+    # முதலில் உங்கள் Key-க்கு எந்த மாடல்கள் உள்ளன என்று தானாகத் தேடும்
+    available_models = []
+    try:
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            if "gemini" in name and "flash" in name and "image" not in name and "audio" not in name:
+                available_models.append(name)
+    except Exception:
+        pass
+
+    # கிடைத்த மாடல்களுடன் நிலையான மாடல்களையும் சேர்த்து முயற்சிக்கும்
+    fallback_list = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    models_to_try = list(dict.fromkeys(available_models + fallback_list))
+    
+    last_error = None
     for model_name in models_to_try:
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt
-            )
-            return response.text
-        except Exception as e:
-            last_error = e
-            continue
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt
+                )
+                return response.text
+            except Exception as e:
+                last_error = e
+                if "503" in str(e) or "UNAVAILABLE" in str(e):
+                    time.sleep(2)
+                    continue
+                break
     raise last_error
 
 # இரண்டு தனித்தனி பிரிவுகள் (Tabs)
@@ -94,7 +112,7 @@ with tab1:
 
                     {f"பயனர் அப்லோட் செய்த PDF தரவுகள்: {pdf_text[:35000]}" if pdf_text else ""}
                     """
-                    result = generate_with_fallback(api_key, prompt)
+                    result = generate_smart(api_key, prompt)
                     st.success(f"✅ '{target_exam}' மாடல் எண்ணிக்கை & ஆய்வு முடிந்தது!")
                     st.markdown(result)
                 except Exception as e:
@@ -129,7 +147,7 @@ with tab2:
 
                     {f"பயனர் அப்லோட் செய்த PDF வினாத்தாள் தரவுகளில் இருந்தும் கேள்விகளை எடு: {pdf_text[:35000]}" if pdf_text else ""}
                     """
-                    result = generate_with_fallback(api_key, prompt)
+                    result = generate_smart(api_key, prompt)
                     st.success(f"✅ '{target_exam}' 15 வருட வினாத்தாள் தொகுப்பு தயார்!")
                     st.markdown(result)
                 except Exception as e:
