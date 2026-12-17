@@ -8,7 +8,7 @@ from fpdf import FPDF
 
 st.set_page_config(page_title="All India Exam AI Predictor", page_icon="🎯", layout="wide")
 st.title("🎯 All India Competitive Exam AI Predictor & Official Paper Mock Hub")
-st.caption("TNPSC | SSC | RRB | UPSC - 2015–2026 Official Question Papers (200 Qs + Live Mock Test), Maths, Reasoning & Current Affairs")
+st.caption("TNPSC | SSC | RRB | UPSC - 2015–2026 Official Question Papers (Instant Answer Quiz + % Score), Maths, Reasoning & Current Affairs")
 
 with st.sidebar:
     st.header("⚙️ அமைப்புகள் (Settings)")
@@ -27,7 +27,7 @@ with st.sidebar:
     custom_query = st.text_input("🔍 குறிப்பிட்ட தேர்வு / பதவி (Optional):", placeholder="உதா: TNPSC Group 4, SSC CGL Tier 1, RRB NTPC...")
     lang = st.radio("🌐 மொழி (Language):", ["தமிழ் (Tamil)", "ஆங்கிலம் (English)"], horizontal=True)
     st.divider()
-    uploaded_files = st.file_uploader("📄 ஒரிஜினல் வினாத்தாள் PDF (Optional - 200 Qs Quiz-க்கு)", type="pdf", accept_multiple_files=True)
+    uploaded_files = st.file_uploader("📄 ஒரிஜினல் வினாத்தாள் PDF (Optional)", type="pdf", accept_multiple_files=True)
 
 target_exam = custom_query if custom_query.strip() != "" else exam_choice
 current_year = datetime.date.today().year
@@ -88,33 +88,33 @@ def create_pdf_bytes(title, content_text):
 
 # 7 முக்கிய Tabs
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
-    "📜 2015–2026 Official Papers & Quiz",
+    "📜 2015–2026 Official Papers & Live Quiz",
     "🔮 மாடல் & 2026+ கணிப்பு",
     "📚 Topic-Wise PDF (500+ Qs)",
     "➗ Maths & Aptitude",
     "🧠 Reasoning",
     "📰 Current Affairs (2026+)",
-    "📝 Quick Custom Quiz"
+    "📝 Instant Practice Quiz"
 ])
 
 # ==========================================
-# TAB 1: 2015 - 2026 OFFICIAL QUESTION PAPERS + FULL MOCK TEST (UP TO 200 Qs)
+# TAB 1: 2015 - 2026 OFFICIAL QUESTION PAPERS + INSTANT FEEDBACK QUIZ + PERCENTAGE
 # ==========================================
 with tab1:
-    st.subheader("📜 2015 – 2026 Official Question Papers (Answer Key + Full Live Quiz)")
-    st.info("தேர்வு மற்றும் வருடத்தைத் தேர்ந்தெடுத்தால் **முழு வினாத்தாள் (Options + Answer Key)** கிடைக்கும்; அதையே உடனடியாக **200 கேள்விகள் வரை Live Mock Test** ஆகவும் எழுதிப் பார்க்கலாம்!")
+    st.subheader("📜 2015 – 2026 Official Question Papers (Instant Answer Quiz + % Score)")
+    st.info("Official Website வினாத்தாள் தரத்தில் (TNPSC/SSC/RRB) **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்!")
 
     col_p1, col_p2, col_p3 = st.columns(3)
     with col_p1:
         paper_year = st.selectbox("📅 வினாத்தாள் வருடம் (Year):", [str(y) for y in range(2026, 2014, -1)])
     with col_p2:
-        paper_shift = st.text_input("📝 குறிப்பிட்ட தேர்வு / Shift (Optional):", placeholder="உதா: Group 4, CGL Shift 1, NTPC CBT 1")
+        paper_shift = st.text_input("📝 குறிப்பிட்ட தேர்வு / Shift (Optional):", placeholder="உதா: Group 4, CGL Tier 1, NTPC CBT 1")
     with col_p3:
-        paper_q_count = st.selectbox("🔢 மொத்த கேள்விகள் (Questions):", [25, 50, 100, 200], index=2)
+        paper_q_count = st.selectbox("🔢 மொத்த கேள்விகள் (Questions):", [25, 50, 100, 200], index=1)
 
     use_uploaded_pdf = st.checkbox("📄 Sidebar-ல் அப்லோட் செய்த ஒரிஜினல் PDF வினாத்தாளிலிருந்து கேள்விகளை எடு (100% Exact Official Paper)", value=False)
 
-    if st.button(f"🚀 {paper_year} வினாத்தாள் & Live Quiz உருவாக்கு ({paper_q_count} Qs)", use_container_width=True):
+    if st.button(f"🚀 {paper_year} Official வினாத்தாள் & Instant Quiz உருவாக்கு ({paper_q_count} Qs)", use_container_width=True):
         if not api_key:
             st.error("⚠️ Sidebar-ல் உங்களது Gemini API Key-ஐ உள்ளிடவும்!")
         else:
@@ -123,26 +123,42 @@ with tab1:
                 st.error("⚠️ Sidebar-ல் PDF எதுவும் அப்லோட் செய்யப்படவில்லை! PDF அப்லோட் செய்யவும் அல்லது Checkbox-ஐ அன்டிக் செய்யவும்.")
             else:
                 all_questions = []
-                batch_size = 25  # 200 கேள்விகளையும் துல்லியமாக JSON-ல் பெற 25-ஆக பிரித்து எடுத்தல்
+                seen_questions = set()
+                batch_size = 25
                 batches = paper_q_count // batch_size
                 progress_bar = st.progress(0)
                 status_text = st.empty()
                 exam_label = f"{target_exam} {paper_shift}".strip()
 
+                # ஒவ்வொரு Batch-க்கும் வெவ்வேறு பாடப்பிரிவுகளை ஒதுக்கி Repeat ஆவதைத் தடுத்தல்
+                subject_focus_list = [
+                    "Indian Polity, Constitution & Current Affairs",
+                    "Indian History, National Movement & Culture (Unit 8/9 for TNPSC)",
+                    "General Science (Physics, Chemistry, Biology) & Geography",
+                    "Quantitative Aptitude (Maths) & Logical Reasoning",
+                    "Indian Economy, Govt Schemes & Static GK",
+                    "General Tamil / General English & Literature",
+                    "Sports, Awards, Science Tech & Books/Authors",
+                    "Mixed High-Difficulty Official Previous Year Questions"
+                ]
+
                 try:
                     for b in range(batches):
                         start_num = (b * batch_size) + 1
                         end_num = (b + 1) * batch_size
-                        status_text.info(f"⏳ {paper_year} {exam_label} - கேள்விகள் {start_num} முதல் {end_num} வரை தயாராகின்றன ({b+1}/{batches})...")
+                        focus_area = subject_focus_list[b % len(subject_focus_list)]
+                        status_text.info(f"⏳ {paper_year} {exam_label} - கேள்விகள் {start_num} முதல் {end_num} வரை ({focus_area}) தயாராகின்றன ({b+1}/{batches})...")
+
+                        prev_sample = ", ".join(list(seen_questions)[-15:]) if seen_questions else "None"
 
                         source_instruction = (
                             f"கீழே கொடுக்கப்பட்டுள்ள ஒரிஜினல் வினாத்தாள் PDF உரையிலிருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான அசல் கேள்விகளை அப்படியே மாறாமல் எடு:\n{pdf_text[b*12000:(b+1)*15000]}"
                             if use_uploaded_pdf else
-                            f"{paper_year}-ஆம் ஆண்டு நடைபெற்ற {exam_label} தேர்வின் அதிகாரப்பூர்வ (Official) பாடத்திட்டம் மற்றும் முந்தைய வினாத்தாள் தரத்தில் வரிசை எண் {start_num} முதல் {end_num} வரையிலான 25 முழுமையான கேள்விகளை (GK, Science, Polity, History, Current Affairs, Maths, Reasoning கலந்து) உருவாக்கு."
+                            f"TNPSC / SSC / RRB அதிகாரப்பூர்வ இணையதள (Official Website) முந்தைய ஆண்டு வினாத்தாள்களை (2015–2026) பகுப்பாய்வு செய்து, {paper_year}-ஆம் ஆண்டு நடைபெற்ற {exam_label} தேர்வின் தரம் மற்றும் பாடத்திட்டத்தின்படி '{focus_area}' பகுதியில் இருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான 25 முற்றிலும் புதிய, தனித்துவமான கேள்விகளை உருவாக்கு. ஏற்கனவே கேட்கப்பட்ட இந்தக் கேள்விகளைத் திரும்பக் கேட்காதே (NO REPEATS): [{prev_sample}]"
                         )
 
                         paper_prompt = f"""
-                        நீ இந்திய போட்டித் தேர்வு (TNPSC / SSC / RRB) வினாத்தாள் நிபுணர்.
+                        நீ இந்திய போட்டித் தேர்வு (TNPSC / SSC / RRB) அதிகாரப்பூர்வ வினாத்தாள் ஆய்வாளர்.
                         மொழி: {lang}.
                         {source_instruction}
 
@@ -159,48 +175,23 @@ with tab1:
                         """
                         raw_res = generate_smart(api_key, paper_prompt, is_json=True)
                         batch_data = json.loads(raw_res)
-                        all_questions.extend(batch_data)
+
+                        for item in batch_data:
+                            q_clean = item.get("question", "").strip()
+                            if q_clean and q_clean.lower() not in seen_questions:
+                                seen_questions.add(q_clean.lower())
+                                item["q_no"] = len(all_questions) + 1
+                                all_questions.append(item)
+
                         progress_bar.progress((b + 1) / batches)
                         time.sleep(1)
 
                     st.session_state["official_paper_qs"] = all_questions
-                    st.session_state["official_paper_title"] = f"{exam_label}_{paper_year}_{paper_q_count}Qs"
-                    status_text.success(f"✅ {paper_year} {exam_label} ({len(all_questions)} கேள்விகள்) வெற்றிகரமாகத் தயாராகிவிட்டது!")
+                    st.session_state["official_paper_title"] = f"{exam_label}_{paper_year}_{len(all_questions)}Qs"
+                    status_text.success(f"✅ {paper_year} {exam_label} ({len(all_questions)} தனித்துவமான கேள்விகள்) வெற்றிகரமாகத் தயாராகிவிட்டது!")
                 except Exception as e:
                     st.error(f"வினாத்தாள் உருவாக்குவதில் பிழை: {e}")
 
-    # வினாத்தாள் தயாரானதும் இரண்டு Mode-களில் காட்டுதல் (1. Paper & Answer Key, 2. Live Mock Test)
+    # வினாத்தாள் தயாரானதும் Instant Quiz & Question Paper Mode
     if "official_paper_qs" in st.session_state and len(st.session_state["official_paper_qs"]) > 0:
         qs_list = st.session_state["official_paper_qs"]
-        p_title = st.session_state["official_paper_title"]
-
-        st.divider()
-        view_mode = st.radio(
-            "📌 எவ்வாறு பார்க்க விரும்புகிறீர்கள்?",
-            ["🎯 Live Mock Test (அனைத்து கேள்விகளையும் Quiz-ஆக எழுதிப் பார்)", "📄 Question Paper & Answer Key (படிக்க & PDF டவுன்லோட்)"],
-            horizontal=True
-        )
-
-        # MODE 1: LIVE MOCK TEST (QUIZ)
-        if view_mode.startswith("🎯"):
-            st.markdown(f"### 🎯 Live Mock Test: {p_title} (மொத்த கேள்விகள்: {len(qs_list)})")
-            with st.form("official_mock_test_form"):
-                user_choices = {}
-                for idx, item in enumerate(qs_list):
-                    q_num = item.get("q_no", idx + 1)
-                    st.markdown(f"**Q{q_num}. {item['question']}**")
-                    opts = item.get("options", ["A", "B", "C", "D"])
-                    user_choices[idx] = st.radio(
-                        f"விடை ({q_num}):",
-                        opts,
-                        key=f"mock_q_{p_title}_{idx}",
-                        index=None,
-                        label_visibility="collapsed"
-                    )
-                    st.write("---")
-                submitted = st.form_submit_button("✅ தேர்வை சமர்ப்பி & மதிப்பெண் பார் (Submit Test)", use_container_width=True)
-
-            if submitted:
-                correct_count = 0
-                wrong_count = 0
-                unanswered_count = 0
