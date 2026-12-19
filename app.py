@@ -1,5 +1,6 @@
 import time
 import json
+import re
 import datetime
 import streamlit as st
 from google import genai
@@ -7,8 +8,8 @@ from pypdf import PdfReader
 from fpdf import FPDF
 
 st.set_page_config(page_title="All India Exam AI Predictor", page_icon="🎯", layout="wide")
-st.title("🎯 All India Competitive Exam AI Predictor & Official Paper Mock Hub")
-st.caption("TNPSC | SSC | RRB | UPSC - 2015–2026 Official Question Papers (Instant Answer Quiz + % Score), Maths, Reasoning & Current Affairs")
+st.title("🎯 All India Competitive Exam AI Predictor & PYQ Mock Hub")
+st.caption("TNPSC | SSC | RRB | UPSC - 2015–2026 Previous Year Mock Tests, Instant Answer Quiz, Maths, Reasoning & Current Affairs")
 
 with st.sidebar:
     st.header("⚙️ அமைப்புகள் (Settings)")
@@ -24,13 +25,21 @@ with st.sidebar:
             "மற்ற தேர்வுகள்"
         ]
     )
-    custom_query = st.text_input("🔍 குறிப்பிட்ட தேர்வு / பதவி (Optional):", placeholder="உதா: TNPSC Group 4, SSC CGL Tier 1, RRB NTPC...")
+    custom_query = st.text_input(
+        "🔍 குறிப்பிட்ட தேர்வு / பதவி (Optional):",
+        placeholder="உதா: TNPSC Group 4, SSC CGL Tier 1, RRB NTPC..."
+    )
     lang = st.radio("🌐 மொழி (Language):", ["தமிழ் (Tamil)", "ஆங்கிலம் (English)"], horizontal=True)
     st.divider()
-    uploaded_files = st.file_uploader("📄 ஒரிஜினல் வினாத்தாள் PDF (Optional)", type="pdf", accept_multiple_files=True)
+    uploaded_files = st.file_uploader(
+        "📄 ஒரிஜினல் வினாத்தாள் PDF (Optional)",
+        type="pdf",
+        accept_multiple_files=True
+    )
 
 target_exam = custom_query.strip() if custom_query.strip() != "" else exam_choice
 current_year = datetime.date.today().year
+
 
 def get_pdf_text(files):
     text = ""
@@ -46,8 +55,23 @@ def get_pdf_text(files):
                 st.warning(f"PDF பிழை: {e}")
     return text
 
-def generate_smart(api_key, prompt, is_json=False):
-    client = genai.Client(api_key=api_key)
+
+def extract_json_array(raw_text):
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+        return data if isinstance(data, list) else []
+    except json.JSONDecodeError:
+        match = re.search(r"\[.*\]", cleaned, re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise ValueError("AI-இலிருந்து சரியான JSON வடிவம் வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
+
+
+def generate_smart(key, prompt, is_json=False):
+    client = genai.Client(api_key=key)
     available_models = []
     try:
         for m in client.models.list():
@@ -61,10 +85,14 @@ def generate_smart(api_key, prompt, is_json=False):
     models_to_try = list(dict.fromkeys(available_models + fallback_list))
     last_error = None
     for model_name in models_to_try:
-        for attempt in range(2):
+        for _ in range(2):
             try:
                 config = {"response_mime_type": "application/json"} if is_json else None
-                response = client.models.generate_content(model=model_name, contents=prompt, config=config)
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config
+                )
                 return response.text
             except Exception as e:
                 last_error = e
@@ -74,41 +102,142 @@ def generate_smart(api_key, prompt, is_json=False):
                 break
     raise last_error
 
+
+def normalize_questions(items, existing_seen, start_index):
+    valid = []
+    letters = ["A", "B", "C", "D"]
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        q_clean = str(item.get("question", "")).strip()
+        options = item.get("options", [])
+        if not q_clean or len(options) != 4:
+            continue
+        if q_clean.lower() in existing_seen:
+            continue
+        raw_ans = str(item.get("ans", "A")).strip().upper()
+        ans_letter = raw_ans[0] if raw_ans and raw_ans[0] in letters else "A"
+        existing_seen.add(q_clean.lower())
+        valid.append({
+            "q_no": start_index + len(valid),
+            "year": str(item.get("year", "")),
+            "topic": str(item.get("topic", "")),
+            "question": q_clean,
+            "options": [str(opt).strip() for opt in options],
+            "ans": ans_letter,
+            "explanation": str(item.get("explanation", "")).strip()
+        })
+    return valid
+
+
+def format_questions_as_text(title, qs_list):
+    lines = [title, "=" * 50, ""]
+    letters = ["A", "B", "C", "D"]
+    for q in qs_list:
+        meta = f" [{q['year']} | {q['topic']}]" if (q.get("year") or q.get("topic")) else ""
+        lines.append(f"Q{q['q_no']}.{meta} {q['question']}")
+        for idx, opt in enumerate(q["options"]):
+            lines.append(f"   {letters[idx]}) {opt}")
+        lines.append(f"   Answer: {q['ans']} | {q['explanation']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def create_pdf_bytes(title, content_text):
     pdf = FPDF()
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
     clean_text = content_text.replace("**", "").replace("###", "").replace("##", "").replace("#", "")
-    pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, title.encode("latin-1", "replace").decode("latin-1"), ln=True, align="C")
-    pdf.ln(5)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.cell(0, 10, title.encode("latin-1", "replace").decode("latin-1"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.ln(4)
     pdf.set_font("Helvetica", size=10)
     pdf.multi_cell(0, 6, clean_text.encode("latin-1", "replace").decode("latin-1"))
     return bytes(pdf.output())
 
+
+def render_quiz_widget(qs_list, p_title, state_prefix, neg_mark=0.0):
+    letters = ["A", "B", "C", "D"]
+    answered_count = 0
+    correct_count = 0
+    wrong_count = 0
+
+    for q in qs_list:
+        q_no = q["q_no"]
+        meta_parts = [p for p in [q.get("year"), q.get("topic")] if p]
+        meta_badge = f" `{' | '.join(meta_parts)}`" if meta_parts else ""
+        st.markdown(f"**Q{q_no}.** {q['question']}{meta_badge}")
+
+        labels = [f"{letters[i]}. {q['options'][i]}" for i in range(4)]
+        choice = st.radio(
+            label=f"Q{q_no}",
+            options=labels,
+            index=None,
+            key=f"{state_prefix}_q_{q_no}",
+            label_visibility="collapsed"
+        )
+
+        if choice is not None:
+            answered_count += 1
+            chosen_letter = choice[0]
+            if chosen_letter == q["ans"]:
+                correct_count += 1
+                st.success(f"✅ சரியான பதில்! ({q['ans']}) — {q['explanation']}")
+            else:
+                wrong_count += 1
+                st.error(f"❌ தவறான பதில்! சரியான விடை: **{q['ans']}** — {q['explanation']}")
+        st.divider()
+
+    total_qs = len(qs_list)
+    raw_score = correct_count - (wrong_count * neg_mark)
+    accuracy = (correct_count / answered_count * 100) if answered_count > 0 else 0.0
+    overall_pct = (max(raw_score, 0.0) / total_qs * 100) if total_qs > 0 else 0.0
+
+    st.subheader(f"📊 மதிப்பெண் சுருக்கம் — {p_title}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("பதிலளித்தவை", f"{answered_count} / {total_qs}")
+    c2.metric("சரி / தவறு", f"{correct_count} / {wrong_count}")
+    c3.metric("மதிப்பெண்", f"{raw_score:.2f} / {total_qs}")
+    c4.metric("சதவீதம் (%)", f"{overall_pct:.1f}%", delta=f"Accuracy: {accuracy:.1f}%")
+
+    if st.button("🔄 இந்தத் தேர்வை மீண்டும் தொடங்கு (Reset Quiz)", key=f"{state_prefix}_reset"):
+        for q in qs_list:
+            st.session_state.pop(f"{state_prefix}_q_{q['q_no']}", None)
+        st.rerun()
+
+
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
-    "📜 2015–2026 Official Papers & Live Quiz",
+    "📜 2015–2026 Official Papers",
+    "⏱️ PYQ Mock Test (2015–2026)",
     "🔮 மாடல் & 2026+ கணிப்பு",
-    "📚 Topic-Wise PDF (500+ Qs)",
+    "📚 Topic-Wise Notes & Qs",
     "➗ Maths & Aptitude",
     "🧠 Reasoning",
-    "📰 Current Affairs (2026+)",
-    "📝 Instant Practice Quiz"
+    "📰 Current Affairs (2026+)"
 ])
 
 with tab1:
     st.subheader("📜 2015 – 2026 Official Question Papers (Instant Answer Quiz + % Score)")
-    st.info("Official Website வினாத்தாள் தரத்தில் **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்!")
+    st.info(
+        "Official வினாத்தாள் தரத்தில் **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். "
+        "Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்."
+    )
 
     col_p1, col_p2, col_p3 = st.columns(3)
     with col_p1:
         paper_year = st.selectbox("📅 வினாத்தாள் வருடம் (Year):", [str(y) for y in range(2026, 2014, -1)])
     with col_p2:
-        paper_shift = st.text_input("📝 குறிப்பிட்ட தேர்வு / Shift (Optional):", placeholder="உதா: Group 4, CGL Tier 1, NTPC CBT 1")
+        paper_shift = st.text_input(
+            "📝 குறிப்பிட்ட தேர்வு / Shift (Optional):",
+            placeholder="உதா: Group 4, CGL Tier 1, NTPC CBT 1"
+        )
     with col_p3:
-        paper_q_count = st.selectbox("🔢 மொத்த கேள்விகள் (Questions):", [25, 50, 100, 200], index=1)
+        paper_q_count = st.selectbox("🔢 மொத்த கேள்விகள் (Questions):", [25, 50, 100, 200], index=0)
 
-    use_uploaded_pdf = st.checkbox("📄 Sidebar-ல் அப்லோட் செய்த ஒரிஜினல் PDF வினாத்தாளிலிருந்து கேள்விகளை எடு (100% Exact Official Paper)", value=False)
+    use_uploaded_pdf = st.checkbox(
+        "📄 Sidebar-ல் அப்லோட் செய்த ஒரிஜினல் PDF வினாத்தாளிலிருந்து கேள்விகளை எடு",
+        value=False
+    )
 
     if st.button(f"🚀 {paper_year} Official வினாத்தாள் & Instant Quiz உருவாக்கு ({paper_q_count} Qs)", use_container_width=True):
         if not api_key:
@@ -132,67 +261,3 @@ with tab1:
 
                 subject_focus_list = [
                     "Indian Polity, Constitution & Current Affairs",
-                    "Indian History, National Movement & Culture (Unit 8/9 for TNPSC)",
-                    "General Science (Physics, Chemistry, Biology) & Geography",
-                    "Quantitative Aptitude (Maths) & Logical Reasoning",
-                    "Indian Economy, Govt Schemes & Static GK",
-                    "General Tamil / General English & Literature",
-                    "Sports, Awards, Science Tech & Books/Authors",
-                    "Mixed High-Difficulty Official Previous Year Questions"
-                ]
-
-                try:
-                    for b in range(batches):
-                        start_num = (b * batch_size) + 1
-                        end_num = (b + 1) * batch_size
-                        focus_area = subject_focus_list[b % len(subject_focus_list)]
-                        status_text.info(f"⏳ {paper_year} {exam_label} - கேள்விகள் {start_num} முதல் {end_num} வரை ({focus_area}) தயாராகின்றன ({b+1}/{batches})...")
-
-                        prev_sample = ", ".join(list(seen_questions)[-15:]) if seen_questions else "None"
-
-                        if use_uploaded_pdf:
-                            chunk = pdf_text[b * 12000 : (b + 1) * 15000]
-                            source_instruction = f"கீழே கொடுக்கப்பட்டுள்ள ஒரிஜினல் வினாத்தாள் PDF உரையிலிருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான அசல் கேள்விகளை அப்படியே மாறாமல் எடு:\n{chunk}"
-                        else:
-                            source_instruction = f"TNPSC / SSC / RRB அதிகாரப்பூர்வ இணையதள (Official Website) முந்தைய ஆண்டு வினாத்தாள்களை (2015–2026) பகுப்பாய்வு செய்து, {paper_year}-ஆம் ஆண்டு நடைபெற்ற {exam_label} தேர்வின் தரம் மற்றும் பாடத்திட்டத்தின்படி '{focus_area}' பகுதியில் இருந்து வரிசை எண் {start_num} முதல் {end_num} வரையிலான 25 முற்றிலும் புதிய, தனித்துவமான கேள்விகளை உருவாக்கு. ஏற்கனவே கேட்கப்பட்ட இந்தக் கேள்விகளைத் திரும்பக் கேட்காதே (NO REPEATS): [{prev_sample}]"
-
-                        paper_prompt = (
-                            f"நீ இந்திய போட்டித் தேர்வு (TNPSC / SSC / RRB) அதிகாரப்பூர்வ வினாத்தாள் ஆய்வாளர். மொழி: {lang}. {source_instruction} "
-                            f'கண்டிப்பாக கீழ்க்கண்ட JSON Array வடிவத்தில் மட்டுமே 25 கேள்விகளைக் கொடு (வேறு எந்த உரையும் வேண்டாம்): '
-                            f'[{{"q_no": {start_num}, "question": "கேள்வி முழுமையாக?", "options": ["Option A பதில்", "Option B பதில்", "Option C பதில்", "Option D பதில்"], "ans": "A", "explanation": "சரியான விடைக்கான 1-2 வரி விளக்கம்"}}]'
-                        )
-
-                        raw_res = generate_smart(api_key, paper_prompt, is_json=True)
-                        batch_data = json.loads(raw_res)
-
-                        for item in batch_data:
-                            q_clean = item.get("question", "").strip()
-                            if q_clean and q_clean.lower() not in seen_questions:
-                                seen_questions.add(q_clean.lower())
-                                item["q_no"] = len(all_questions) + 1
-                                all_questions.append(item)
-
-                        progress_bar.progress((b + 1) / batches)
-                        time.sleep(1)
-
-                    st.session_state["official_paper_qs"] = all_questions
-                    st.session_state["official_paper_title"] = f"{exam_label}_{paper_year}_{len(all_questions)}Qs"
-                    status_text.success(f"✅ {paper_year} {exam_label} ({len(all_questions)} தனித்துவமான கேள்விகள்) வெற்றிகரமாகத் தயாராகிவிட்டது!")
-                except Exception as e:
-                    st.error(f"வினாத்தாள் உருவாக்குவதில் பிழை: {e}")
-
-    if "official_paper_qs" in st.session_state and len(st.session_state["official_paper_qs"]) > 0:
-        qs_list = st.session_state["official_paper_qs"]
-        p_title = st.session_state["official_paper_title"]
-
-        st.divider()
-        view_mode = st.radio(
-            "📌 எவ்வாறு பார்க்க விரும்புகிறீர்கள்?",
-            [
-                "🎯 Instant Live Quiz (கிளிக் செய்த உடனே Right/Wrong + இறுதியில் % Score)",
-                "📄 Question Paper & Answer Key (படிக்க & PDF டவுன்லோட்)"
-            ],
-            horizontal=True
-        )
-
-        if view_mode.startswith("🎯"):
