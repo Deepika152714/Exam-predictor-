@@ -251,4 +251,4 @@ def render_instant_quiz(slot):
     )
     if all_done or show_now:
         pct = (correct / total * 100) if total else 0.0
-        st.subheader("🏁 இறுதித் தேர்வு முடிவு (Final Score & Percentage)"
+        st.subheader("🏁 இறுதித் தேர்வு முடிவு (Final Score & Percentage)")
