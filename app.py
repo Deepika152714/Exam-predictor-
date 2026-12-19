@@ -64,52 +64,45 @@ current_year = datetime.date.today().year
 
 def get_pdf_text(files):
     chunks = list()
-    if files:
-        for pdf in files:
-            try:
-                reader = PdfReader(pdf)
-                for page in reader.pages:
-                    extracted = page.extract_text()
-                    if extracted:
-                        chunks.append(extracted)
-            except Exception as err:
-                st.warning(f"PDF பிழை: {err}")
+    for pdf in files or ():
+        try:
+            for page in PdfReader(pdf).pages:
+                txt = page.extract_text()
+                if txt:
+                    chunks.append(txt)
+        except Exception as err:
+            st.warning(f"PDF பிழை: {err}")
     return "\n".join(chunks)
 
 
 def extract_json_array(raw_text):
     fence = chr(96) * 3
-    cleaned = raw_text.strip()
-    cleaned = re.sub(rf"^{fence}(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(rf"\s*{fence}$", "", cleaned)
+    cleaned = re.sub(rf"^{fence}(?:json)?\s*|\s*{fence}$", "", raw_text.strip())
     try:
         data = json.loads(cleaned)
         return data if isinstance(data, list) else list()
     except json.JSONDecodeError:
-        start_pos = cleaned.find("[")
-        end_pos = cleaned.rfind("]")
-        if start_pos != -1 and end_pos > start_pos:
-            return json.loads(cleaned[start_pos : end_pos + 1])
+        s_pos, e_pos = cleaned.find("["), cleaned.rfind("]")
+        if s_pos != -1 and e_pos > s_pos:
+            return json.loads(cleaned[s_pos : e_pos + 1])
         raise ValueError("AI-இலிருந்து சரியான JSON வடிவம் வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
 
 
 def generate_smart(key, prompt):
     client = genai.Client(api_key=key)
-    models_to_try = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
     last_error = None
-    for model_name in models_to_try:
+    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"):
         for _ in range(2):
             try:
-                response = client.models.generate_content(
+                res = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
                     config={"response_mime_type": "application/json"},
                 )
-                return response.text
+                return res.text
             except Exception as err:
                 last_error = err
-                err_txt = str(err)
-                if "503" in err_txt or "UNAVAILABLE" in err_txt or "429" in err_txt:
+                if any(code in str(err) for code in ("503", "UNAVAILABLE", "429")):
                     time.sleep(2)
                     continue
                 break
@@ -123,158 +116,134 @@ def normalize_questions(items, seen_set, start_index):
         if not isinstance(item, dict):
             continue
         q_clean = str(item.get("question", "")).strip()
-        options = item.get("options", list())
-        if not q_clean or len(options) != 4:
+        opts = item.get("options", ())
+        if not q_clean or len(opts) != 4 or q_clean.lower() in seen_set:
             continue
-        if q_clean.lower() in seen_set:
-            continue
-        raw_ans = str(item.get("ans", "A")).strip().upper()
-        first_char = raw_ans[:1]
-        ans_letter = first_char if first_char in letters else "A"
+        first = str(item.get("ans", "A")).strip().upper()[:1]
         seen_set.add(q_clean.lower())
-        valid.append(
-            {
-                "q_no": start_index + len(valid),
-                "year": str(item.get("year", "")),
-                "topic": str(item.get("topic", "")),
-                "question": q_clean,
-                "options": tuple(str(opt).strip() for opt in options),
-                "ans": ans_letter,
-                "explanation": str(item.get("explanation", "")).strip(),
-            }
-        )
+        valid.append({
+            "q_no": start_index + len(valid),
+            "year": str(item.get("year", "")),
+            "topic": str(item.get("topic", "")),
+            "question": q_clean,
+            "options": tuple(str(o).strip() for o in opts),
+            "ans": first if first in letters else "A",
+            "explanation": str(item.get("explanation", "")).strip(),
+        })
     return valid
 
 
 def format_questions_as_text(title, qs_list):
-    lines = list((title, "=" * 50, ""))
-    letters = ("A", "B", "C", "D")
+    lines = [title, "=" * 50, ""]
     for q in qs_list:
-        yr = q.get("year", "")
-        tp = q.get("topic", "")
-        meta = f" ({yr} | {tp})" if (yr or tp) else ""
-        lines.append(f"Q{q.get('q_no')}.{meta} {q.get('question')}")
-        for letter, opt in zip(letters, q.get("options", ())):
-            lines.append(f"   {letter}) {opt}")
-        lines.append(f"   Answer: {q.get('ans')} | {q.get('explanation')}")
-        lines.append("")
+        meta = f" ({q['year']} | {q['topic']})" if (q["year"] or q["topic"]) else ""
+        lines.append(f"Q{q['q_no']}.{meta} {q['question']}")
+        for lt, opt in zip(("A", "B", "C", "D"), q["options"]):
+            lines.append(f"   {lt}) {opt}")
+        lines.append(f"   Answer: {q['ans']} | {q['explanation']}\n")
     return "\n".join(lines)
 
 
-def build_prompt(exam_name, year_info, unit_name, count, language, avoid_text, start_no, pdf_chunk=""):
-    if pdf_chunk:
-        source_line = (
-            f"கீழே உள்ள TNPSC Official PDF உரையிலிருந்து வரிசை எண் {start_no} முதல் "
-            f"{count} அசல் கேள்விகளை அப்படியே எடு:\n{pdf_chunk}"
-        )
-    else:
-        source_line = (
-            f"TNPSC ({exam_name}) {year_info} வினாத்தாள் தரத்தில் '{unit_name}' பகுதியில் இருந்து "
-            f"{count} முற்றிலும் புதிய, repeat ஆகாத Multiple Choice கேள்விகளை உருவாக்கு. "
-            f"தவிர்க்க வேண்டிய கேள்விகள்: {avoid_text}"
-        )
-    example_obj = {
-        "q_no": start_no,
-        "year": str(year_info),
-        "topic": str(unit_name),
-        "question": "கேள்வி?",
-        "options": list(("Option A", "Option B", "Option C", "Option D")),
-        "ans": "A",
-        "explanation": "1-2 வரி விளக்கம்",
-    }
-    schema = json.dumps(list((example_obj,)), ensure_ascii=False)
-    return (
-        f"நீ TNPSC போட்டித் தேர்வு வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n"
-        f"{source_line}\n"
-        f"கண்டிப்பாக கீழ்க்கண்ட JSON Array வடிவத்தில் மட்டுமே கொடு:\n{schema}"
-    )
-
-
 def generate_quiz(key, exam_name, year_info, unit_tuple, total_count, language, pdf_text=""):
-    all_questions = list()
-    seen_questions = set()
-    remaining = total_count
-    batch_idx = 0
-    progress_bar = st.progress(0)
-    status_box = st.empty()
-
-    while remaining > 0:
-        chunk_size = min(25, remaining)
-        start_no = len(all_questions) + 1
-        focus_unit = unit_tuple[batch_idx % len(unit_tuple)]
-        status_box.info(
-            f"⏳ {exam_name} ({year_info}) — கேள்விகள் {start_no} முதல் "
-            f"{start_no + chunk_size - 1} வரை ({focus_unit}) தயாராகின்றன..."
+    all_qs, seen, rem, b_idx = list(), set(), total_count, 0
+    bar, box = st.progress(0), st.empty()
+    while rem > 0:
+        chunk = min(25, rem)
+        start_no = len(all_qs) + 1
+        unit = unit_tuple[b_idx % len(unit_tuple)]
+        box.info(f"⏳ {exam_name} ({year_info}) — கேள்விகள் {start_no}–{start_no + chunk - 1} ({unit})...")
+        avoid = ", ".join(tuple(seen)[-15:]) if seen else "None"
+        pdf_part = pdf_text[b_idx * 12000 : (b_idx + 1) * 15000] if pdf_text else ""
+        src = (
+            f"TNPSC Official PDF உரையிலிருந்து வரிசை {start_no} முதல் {chunk} அசல் கேள்விகளை எடு:\n{pdf_part}"
+            if pdf_part
+            else f"TNPSC ({exam_name}) {year_info} தரத்தில் '{unit}' பகுதியில் {chunk} புதிய MCQ கேள்விகள் (தவிர்க்க: {avoid})."
         )
-        avoid_txt = ", ".join(tuple(seen_questions)[-15:]) if seen_questions else "None"
-        pdf_chunk = pdf_text[batch_idx * 12000 : (batch_idx + 1) * 15000] if pdf_text else ""
-        prompt = build_prompt(
-            exam_name,
-            year_info,
-            focus_unit,
-            chunk_size,
-            language,
-            avoid_txt,
-            start_no,
-            pdf_chunk=pdf_chunk,
-        )
-        raw_res = generate_smart(key, prompt)
-        parsed = extract_json_array(raw_res)
-        added = normalize_questions(parsed, seen_questions, start_no)
+        schema = json.dumps([{
+            "q_no": start_no,
+            "year": str(year_info),
+            "topic": str(unit),
+            "question": "கேள்வி?",
+            "options": ["Option A", "Option B", "Option C", "Option D"],
+            "ans": "A",
+            "explanation": "1-2 வரி விளக்கம்",
+        }], ensure_ascii=False)
+        prompt = f"நீ TNPSC வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n{src}\nJSON Array மட்டும் கொடு:\n{schema}"
+        added = normalize_questions(extract_json_array(generate_smart(key, prompt)), seen, start_no)
         if not added:
             break
-        all_questions.extend(added)
-        remaining = total_count - len(all_questions)
-        batch_idx += 1
-        progress_bar.progress(min(len(all_questions) / total_count, 1.0))
-        if remaining > 0:
+        all_qs.extend(added)
+        rem = total_count - len(all_qs)
+        b_idx += 1
+        bar.progress(min(len(all_qs) / total_count, 1.0))
+        if rem > 0:
             time.sleep(1)
-
-    status_box.success(f"✅ {len(all_questions)} TNPSC Quiz கேள்விகள் தயார்!")
-    return all_questions
+    box.success(f"✅ {len(all_qs)} TNPSC Quiz கேள்விகள் தயார்!")
+    return all_qs
 
 
 def render_quiz(qs_list, title, prefix):
-    letters = ("A", "B", "C", "D")
-    answered = 0
-    correct = 0
-    wrong = 0
-
+    answered = correct = wrong = 0
     for q in qs_list:
-        q_no = q.get("q_no")
-        yr = q.get("year", "")
-        tp = q.get("topic", "")
-        meta = f" ({yr} | {tp})" if (yr or tp) else ""
-        st.markdown(f"**Q{q_no}.** {q.get('question')}{meta}")
-
-        labels = tuple(f"{lt}. {opt}" for lt, opt in zip(letters, q.get("options", ())))
-        choice = st.radio(
-            label=f"Q{q_no}",
-            options=labels,
-            index=None,
-            key=f"{prefix}_q_{q_no}",
-            label_visibility="collapsed",
-        )
+        q_no = q["q_no"]
+        meta = f" ({q['year']} | {q['topic']})" if (q["year"] or q["topic"]) else ""
+        st.markdown(f"**Q{q_no}.** {q['question']}{meta}")
+        labels = tuple(f"{lt}. {opt}" for lt, opt in zip(("A", "B", "C", "D"), q["options"]))
+        choice = st.radio(f"Q{q_no}", labels, index=None, key=f"{prefix}_q_{q_no}", label_visibility="collapsed")
         if choice is not None:
             answered += 1
-            if choice[:1] == q.get("ans"):
+            if choice[:1] == q["ans"]:
                 correct += 1
-                st.success(f"✅ சரியான பதில்! ({q.get('ans')}) — {q.get('explanation')}")
+                st.success(f"✅ சரி! ({q['ans']}) — {q['explanation']}")
             else:
                 wrong += 1
-                st.error(f"❌ தவறான பதில்! சரியான விடை: **{q.get('ans')}** — {q.get('explanation')}")
+                st.error(f"❌ தவறு! சரியான விடை: **{q['ans']}** — {q['explanation']}")
         st.divider()
-
-    total_qs = len(qs_list)
-    accuracy = (correct / answered * 100) if answered > 0 else 0.0
-    overall_pct = (correct / total_qs * 100) if total_qs > 0 else 0.0
-
-    st.subheader(f"📊 TNPSC மதிப்பெண் சுருக்கம் — {title}")
+    total = len(qs_list)
+    acc = (correct / answered * 100) if answered else 0.0
+    pct = (correct / total * 100) if total else 0.0
+    st.subheader(f"📊 மதிப்பெண் சுருக்கம் — {title}")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("பதிலளித்தவை", f"{answered} / {total_qs}")
+    c1.metric("பதிலளித்தவை", f"{answered} / {total}")
     c2.metric("சரி / தவறு", f"{correct} / {wrong}")
-    c3.metric("மதிப்பெண் (No Neg)", f"{correct} / {total_qs}")
-    c4.metric("சதவீதம் (%)", f"{overall_pct:.1f}%", delta=f"Accuracy: {accuracy:.1f}%")
+    c3.metric("மதிப்பெண் (No Neg)", f"{correct} / {total}")
+    c4.metric("சதவீதம் (%)", f"{pct:.1f}%", delta=f"Accuracy: {acc:.1f}%")
+    if st.button("🔄 மீண்டும் தொடங்கு (Reset)", key=f"{prefix}_reset"):
+        st.session_state.update({f"{prefix}_q_{q['q_no']}": None for q in qs_list})
+        st.rerun()
 
-    if st.button("🔄 இந்த Quiz-ஐ மீண்டும் தொடங்கு (Reset)", key=f"{prefix}_reset"):
-        for q in qs_list:
+
+def run_quiz_slot(slot, exam_name, year_info, units, count, pdf_text=""):
+    if not api_key:
+        st.error("⚠️ மேலே இடதுபுறம் >> ஐகானைத் தட்டி Gemini API Key-ஐ உள்ளிடவும்!")
+        return
+    try:
+        qs = generate_quiz(api_key, exam_name, year_info, units, count, lang, pdf_text=pdf_text)
+        st.session_state[f"{slot}_qs"] = qs
+        st.session_state[f"{slot}_title"] = f"{exam_name}_{year_info}_{len(qs)}Qs"
+        st.session_state[f"{slot}_run"] = int(time.time())
+    except Exception as err:
+        st.error(f"Quiz உருவாக்குவதில் பிழை: {err}")
+
+
+tab1, tab2, tab3, tab4 = st.tabs((
+    "📜 TNPSC வருட வினாத்தாள் Quiz",
+    "⏱️ அனைத்து TNPSC PYQ Mock Quiz",
+    "📖 Unit 1–10 & பொதுத் தமிழ் Quiz",
+    "🔮 2026+ மாடல் & Current Affairs Quiz",
+))
+
+with tab1:
+    st.subheader("📜 2015–2026 TNPSC Official Paper Quiz")
+    c1, c2 = st.columns(2)
+    paper_year = c1.selectbox("📅 வினாத்தாள் வருடம்:", tuple(str(y) for y in range(2026, 2014, -1)))
+    paper_count = c2.selectbox("🔢 கேள்விகள்:", (10, 25, 50, 100), index=1)
+    use_pdf = st.checkbox("📄 Sidebar-ல் அப்லோட் செய்த TNPSC Official PDF-இலிருந்து எடு")
+    if st.button(f"🚀 {target_exam} ({paper_year}) Quiz தொடங்கு", use_container_width=True):
+        pdf_txt = get_pdf_text(uploaded_files) if use_pdf else ""
+        if use_pdf and not pdf_txt.strip():
+            st.error("⚠️ Sidebar-ல் PDF எதுவும் அப்லோட் செய்யப்படவில்லை!")
+        else:
+            run_quiz_slot("t1", target_exam, paper_year, TNPSC_UNITS, paper_count, pdf_txt)
+    if st.session_state.get("t1_qs"):
+        qs1, t1_title, r1 = st.session_state["t1_qs"], st.session_state["t1_title"], st.session_state["t1_run"]
