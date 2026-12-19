@@ -98,11 +98,7 @@ def call_gemini(key, prompt):
         for m in client.models.list():
             name = str(getattr(m, "name", "")).replace("models/", "")
             acts = tuple(getattr(m, "supported_actions", ()) or ())
-            if (
-                name.startswith("gemini")
-                and not any(w in name.lower() for w in skip)
-                and (not acts or "generateContent" in acts)
-            ):
+            if name.startswith("gemini") and not any(w in name.lower() for w in skip) and (not acts or "generateContent" in acts):
                 found.append(name)
     except Exception:
         pass
@@ -143,23 +139,10 @@ def build_quiz(key, exam, yr, units, total, language, pdf_txt=""):
             else f"TNPSC ({exam}) {yr} தரத்தில் '{unit}' பகுதியில் {n} புதிய MCQ கேள்விகள் (தவிர்க்க: {avoid})."
         )
         schema = json.dumps(
-            [
-                {
-                    "q_no": sno,
-                    "year": str(yr),
-                    "topic": unit,
-                    "question": "கேள்வி?",
-                    "options": ["A பதில்", "B பதில்", "C பதில்", "D பதில்"],
-                    "ans": "A",
-                    "explanation": "விளக்கம்",
-                }
-            ],
+            [{"q_no": sno, "year": str(yr), "topic": unit, "question": "கேள்வி?", "options": ["A பதில்", "B பதில்", "C பதில்", "D பதில்"], "ans": "A", "explanation": "விளக்கம்"}],
             ensure_ascii=False,
         )
-        raw = call_gemini(
-            key,
-            f"நீ TNPSC வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n{src}\nJSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{schema}",
-        )
+        raw = call_gemini(key, f"நீ TNPSC வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n{src}\nJSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{schema}")
         added = 0
         for item in parse_json_list(raw):
             if not isinstance(item, dict):
@@ -170,17 +153,15 @@ def build_quiz(key, exam, yr, units, total, language, pdf_txt=""):
                 continue
             seen.add(qt.lower())
             ans = str(item.get("ans", "A")).strip().upper()[:1]
-            qs.append(
-                {
-                    "q_no": len(qs) + 1,
-                    "year": str(item.get("year", yr)),
-                    "topic": str(item.get("topic", unit)),
-                    "question": qt,
-                    "options": [str(o).strip() for o in opts],
-                    "ans": ans if ans in ("A", "B", "C", "D") else "A",
-                    "explanation": str(item.get("explanation", "")).strip(),
-                }
-            )
+            qs.append({
+                "q_no": len(qs) + 1,
+                "year": str(item.get("year", yr)),
+                "topic": str(item.get("topic", unit)),
+                "question": qt,
+                "options": [str(o).strip() for o in opts],
+                "ans": ans if ans in ("A", "B", "C", "D") else "A",
+                "explanation": str(item.get("explanation", "")).strip(),
+            })
             added += 1
         if added == 0:
             break
@@ -197,13 +178,7 @@ def show_quiz(qs, title, prefix):
         qn = q["q_no"]
         st.markdown(f"**Q{qn}.** {q['question']} ({q['year']} | {q['topic']})")
         labels = [f"{lt}. {op}" for lt, op in zip(("A", "B", "C", "D"), q["options"])]
-        pick = st.radio(
-            f"Q{qn}",
-            labels,
-            index=None,
-            key=f"{prefix}_q_{qn}",
-            label_visibility="collapsed",
-        )
+        pick = st.radio(f"Q{qn}", labels, index=None, key=f"{prefix}_q_{qn}", label_visibility="collapsed")
         if pick is not None:
             ans_n += 1
             if pick[:1] == q["ans"]:
@@ -227,14 +202,7 @@ def show_quiz(qs, title, prefix):
 
 def render_tab(slot, tab):
     with tab:
-        exam, yr, units, cnt, pdf_txt, btn_text = (
-            target_exam,
-            str(current_year),
-            TNPSC_UNITS,
-            25,
-            "",
-            "Quiz தொடங்கு",
-        )
+        exam, yr, units, cnt, pdf_txt, btn_text = target_exam, str(current_year), TNPSC_UNITS, 25, "", "Quiz தொடங்கு"
         if slot == "t1":
             c1, c2 = st.columns(2)
             yr = c1.selectbox("📅 வருடம்:", [str(y) for y in range(2026, 2014, -1)])
@@ -261,3 +229,12 @@ def render_tab(slot, tab):
             units, btn_text = (fmode,), f"🔮 {fmode} Quiz தொடங்கு"
         if st.button(btn_text, key=f"btn_{slot}", use_container_width=True):
             if not api_key:
+                st.error("⚠️ மேலே இடதுபுறம் >> ஐகானைத் தட்டி Gemini API Key-ஐ உள்ளிடவும்!")
+            else:
+                try:
+                    qs = build_quiz(api_key, exam, yr, units, cnt, lang, pdf_txt)
+                    st.session_state[f"{slot}_qs"] = qs
+                    st.session_state[f"{slot}_title"] = f"{exam}_{yr}_{len(qs)}Qs"
+                    st.session_state[f"{slot}_run"] = int(time.time())
+                except Exception as err:
+                    st.error(f"பிழை: {err}")
