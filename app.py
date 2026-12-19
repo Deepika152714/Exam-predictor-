@@ -246,16 +246,19 @@ def build_quiz_prompt(exam_name, year_info, unit_name, count, language, avoid_te
             f"{count} முற்றிலும் புதிய, repeat ஆகாத Multiple Choice கேள்விகளை உருவாக்கு. "
             f"ஏற்கனவே கேட்ட கேள்விகள் (தவிர்க்கவும்): [{avoid_text}]"
         )
-    schema = (
-        '[{"q_no": '
-        + str(start_no)
-        + ', "year": "'
-        + str(year_info)
-        + '", "topic": "'
-        + str(unit_name)
-        + '", "question": "கேள்வி?", '
-        '"options": ["Option A", "Option B", "Option C", "Option D"], '
-        '"ans": "A", "explanation": "1-2 வரி விளக்கம்"}]'
+    schema = json.dumps(
+        [
+            {
+                "q_no": start_no,
+                "year": str(year_info),
+                "topic": str(unit_name),
+                "question": "கேள்வி?",
+                "options": ["Option A", "Option B", "Option C", "Option D"],
+                "ans": "A",
+                "explanation": "1-2 வரி விளக்கம்",
+            }
+        ],
+        ensure_ascii=False,
     )
     return (
         f"நீ TNPSC போட்டித் தேர்வு வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n"
@@ -275,5 +278,3 @@ def generate_quiz_batches(key, exam_name, year_info, unit_list, total_count, lan
     while remaining > 0:
         chunk_size = min(25, remaining)
         start_no = len(all_questions) + 1
-        focus_unit = unit_list[batch_idx % len(unit_list)]
-        status_text.info
