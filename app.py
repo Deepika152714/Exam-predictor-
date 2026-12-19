@@ -8,231 +8,237 @@ import streamlit.components.v1 as components
 from google import genai
 from pypdf import PdfReader
 
-st.set_page_config(page_title="TNPSC Group 1, 2, 2A & 4 Official Hub", page_icon="🎯", layout="wide")
-st.title("🎯 TNPSC Group 1, 2, 2A & 4 — Official Papers & Quiz Mock Hub")
-st.caption("அனைத்து முக்கியப் பாடங்கள் • Official Question Papers • உடனடி சரி/தவறு • இறுதியில் மதிப்பெண் & %")
+st.set_page_config(page_title="TNPSC Quiz Hub", page_icon="🎯", layout="wide")
+st.title("🎯 TNPSC Group 1, 2, 2A & 4 — Quiz & Official Papers Hub")
+st.caption("முக்கியப் பாடங்கள் • Mock Quiz • Official Papers • உடனடி சரி/தவறு • இறுதியில் மதிப்பெண் & %")
 
-TARGET_EXAMS = (
-    "TNPSC Group 1 (Prelims)",
-    "TNPSC Group 2 (Prelims)",
-    "TNPSC Group 2A (Prelims)",
-    "TNPSC Group 4 & VAO",
-    "Group 1, 2, 2A & 4 Combined Mock",
+EXAMS = (
+    "TNPSC Group 1",
+    "TNPSC Group 2",
+    "TNPSC Group 2A",
+    "TNPSC Group 4",
+    "Group 1, 2, 2A & 4 Combined",
 )
 
-IMPORTANT_LESSONS = (
-    "All Important Lessons (Full Mock)",
-    "Unit 1: General Science (Physics, Chemistry, Biology)",
-    "Unit 2: Current Events & TN Govt Schemes",
+LESSONS = (
+    "All Important Lessons",
+    "Unit 1: General Science",
+    "Unit 2: Current Events & TN Schemes",
     "Unit 3: Geography of India & Tamil Nadu",
-    "Unit 4: History and Culture of India (Indus, Guptas, Mughals, Marathas)",
-    "Unit 5: Indian Polity (Constitution, Parliament, Panchayat Raj)",
-    "Unit 6: Indian Economy (Five Year Plans, RBI, GST, TN Economy)",
-    "Unit 7: Indian National Movement (1857–1947, TN Freedom Fighters)",
-    "Unit 8: Tamil Society, Thirukkural, Sangam Literature & Social Movements",
-    "Unit 9: Development Administration in Tamil Nadu (HDI, Reservation, Welfare)",
-    "Unit 10: Aptitude & Mental Ability (LCM/HCF, %, SI/CI, Ratio, Time & Work)",
-    "General Tamil (பொதுத் தமிழ் — இலக்கணம், இலக்கியம், தமிழ் அறிஞர்கள்)",
-    "General English (Grammar, Literature, Authors)",
+    "Unit 4: History and Culture of India",
+    "Unit 5: Indian Polity",
+    "Unit 6: Indian Economy",
+    "Unit 7: Indian National Movement",
+    "Unit 8: Tamil Society, Thirukkural & Movements",
+    "Unit 9: Development Administration in Tamil Nadu",
+    "Unit 10: Aptitude & Mental Ability (Maths)",
+    "General Tamil (பொதுத் தமிழ்)",
+    "General English",
 )
 
-OFFICIAL_PAGES = (
-    ("TNPSC Objective Papers & Answer Keys", "https://tnpsc.gov.in"),
-    ("TNPSC Tamil Answer Keys & Papers", "https://tnpsc.gov.in"),
-    ("TNPSC Previous Year Question Papers Archive", "https://tnpsc.gov.in"),
-    ("TNPSC Descriptive Papers (Mains)", "https://tnpsc.gov.in"),
-    ("TNPSC Group 4 Official Model Paper PDF", "https://tnpsc.gov.in"),
+OFFICIAL_LINKS = (
+    ("TNPSC Answer Keys & Objective Papers", "https://tnpsc.gov.in"),
+    ("TNPSC Tamil Answer Keys", "https://tnpsc.gov.in"),
+    ("TNPSC Previous Question Papers", "https://tnpsc.gov.in"),
+    ("TNPSC Group 4 Official Model PDF", "https://tnpsc.gov.in"),
 )
 
 with st.sidebar:
     st.header("⚙️ TNPSC அமைப்புகள்")
     api_key = st.text_input("🔑 Gemini API Key:", type="password")
-    exam_name = st.selectbox("📚 தேர்வு:", TARGET_EXAMS)
+    exam_name = st.selectbox("📚 தேர்வு:", EXAMS)
     lang = st.radio("🌐 மொழி:", ("தமிழ் (Tamil)", "ஆங்கிலம் (English)"), horizontal=True)
-    uploaded_pdfs = st.file_uploader(
-        "📄 Official Question Paper PDF (Optional):",
-        type="pdf",
-        accept_multiple_files=True,
-    )
+    pdf_files = st.file_uploader("📄 Official PDF (Optional):", type="pdf", accept_multiple_files=True)
 
-def extract_pdf_bytes(raw_bytes):
-    texts = []
-    reader = PdfReader(io.BytesIO(raw_bytes))
-    for page in reader.pages:
-        content = page.extract_text()
-        if content:
-            texts.append(content)
-    return "\n".join(texts)
 
-def read_uploaded_pdfs(files):
-    parts = []
-    for pdf in files or ():
+def pdf_bytes_to_text(raw):
+    reader = PdfReader(io.BytesIO(raw))
+    pages = [p.extract_text() or "" for p in reader.pages]
+    return "\n".join(pages)
+
+
+def read_uploaded(files):
+    out = []
+    for f in files or ():
         try:
-            parts.append(extract_pdf_bytes(pdf.getvalue()))
+            out.append(pdf_bytes_to_text(f.getvalue()))
         except Exception as err:
-            st.warning(f"PDF வாசிப்புப் பிழை: {err}")
-    return "\n".join(parts)
+            st.warning(f"PDF பிழை: {err}")
+    return "\n".join(out)
 
-def fetch_official_pdf(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return extract_pdf_bytes(resp.read())
 
-def parse_json_list(text):
-    raw = text.strip()
-    start = raw.find("[")
-    end = raw.rfind("]")
+def parse_questions_json(text):
+    start = text.find("[")
+    end = text.rfind("]")
     if start == -1 or end <= start:
-        raise ValueError("சரியான JSON வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
-    cleaned = re.sub(r",\s*([\]}])", r"\1", raw[start : end + 1])
+        raise ValueError("JSON கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.")
+    clean = re.sub(r",\s*([\]}])", r"\1", text[start : end + 1])
     try:
-        parsed = json.loads(cleaned)
-        return parsed if isinstance(parsed, list) else []
+        data = json.loads(clean)
+        return data if isinstance(data, list) else []
     except json.JSONDecodeError:
-        items = []
-        for match in re.finditer(r"\{[^{}]*\}", cleaned, re.DOTALL):
+        found = []
+        for match in re.finditer(r"\{[^{}]*\}", clean, re.DOTALL):
             try:
                 fixed = re.sub(r",\s*\}", "}", match.group(0))
-                items.append(json.loads(fixed))
+                found.append(json.loads(fixed))
             except Exception:
                 continue
-        if items:
-            return items
-        raise ValueError("சரியான JSON வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
+        if found:
+            return found
+        raise ValueError("JSON வடிவம் சரியில்லை. மீண்டும் முயற்சிக்கவும்.")
 
-def call_gemini(key, prompt):
+
+def ask_gemini(key, prompt):
     client = genai.Client(api_key=key)
     skip = ("image", "audio", "tts", "embedding", "live", "veo", "imagen", "whisper", "robotics")
-    found = []
+    available = []
     try:
-        for model in client.models.list():
-            name = str(getattr(model, "name", "")).replace("models/", "")
-            acts = tuple(getattr(model, "supported_actions", ()) or ())
-            is_text = name.startswith("gemini") and not any(w in name.lower() for w in skip)
-            if is_text and (not acts or "generateContent" in acts):
-                found.append(name)
+        for m in client.models.list():
+            name = str(getattr(m, "name", "")).replace("models/", "")
+            acts = tuple(getattr(m, "supported_actions", ()) or ())
+            if name.startswith("gemini") and not any(w in name.lower() for w in skip):
+                if not acts or "generateContent" in acts:
+                    available.append(name)
     except Exception:
         pass
-    preferred = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash", "gemini-2.5-flash")
-    candidates = [m for m in preferred if not found or m in found]
-    for m in found:
-        if m not in candidates:
-            candidates.append(m)
-    errors = []
-    for model_name in candidates:
-        for attempt in range(2):
-            try:
-                res = client.models.generate_content(model=model_name, contents=prompt)
-                if res and getattr(res, "text", None):
-                    return res.text
-            except Exception as err:
-                msg = str(err)
-                errors.append(f"{model_name}: {msg[:140]}")
-                if ("503" in msg or "429" in msg) and attempt == 0:
-                    time.sleep(2)
-                    continue
-                break
-    raise RuntimeError(f"Models: {found[:10]} | Errors: {errors[:3]}")
+    first = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash", "gemini-2.5-flash")
+    models = [m for m in first if not available or m in available]
+    models.extend(m for m in available if m not in models)
+    last_err = None
+    for model_name in models:
+        try:
+            res = client.models.generate_content(model=model_name, contents=prompt)
+            if res and getattr(res, "text", None):
+                return res.text
+        except Exception as err:
+            last_err = err
+    raise RuntimeError(f"Gemini பிழை: {last_err}")
 
-def generate_questions(key, exam, year_txt, lessons, count, language, source_text=""):
-    questions = []
+
+def create_quiz(key, exam, year_label, lesson_list, count, language, source_txt=""):
+    items = []
     seen = set()
-    remaining = count
     batch = 0
     bar = st.progress(0)
     status = st.empty()
-    while remaining > 0:
-        take = min(25, remaining)
-        start_no = len(questions) + 1
-        lesson = lessons[batch % len(lessons)]
-        status.info(f"⏳ {exam} ({year_txt}) — கேள்விகள் {start_no}–{start_no + take - 1} ({lesson})...")
-        avoid = ", ".join(list(seen)[-12:]) if seen else "None"
-        excerpt = source_text[batch * 12000 : (batch + 1) * 15000] if source_text else ""
-        instruction = (
-            f"கீழே உள்ள TNPSC Official வினாத்தாள் உரையிலிருந்து {take} அசல் MCQ கேள்விகளை எடு:\n{excerpt}"
-            if excerpt
-            else f"{exam} ({year_txt}) பாடத்திட்டத்தின் '{lesson}' பாடத்திலிருந்து மிக முக்கியமான, repeat ஆகாத {take} MCQ கேள்விகளை உருவாக்கு (தவிர்க்க: {avoid})."
-        )
-        sample = json.dumps(
-            [
-                {
-                    "q_no": start_no,
-                    "year": str(year_txt),
-                    "lesson": lesson,
-                    "question": "கேள்வி?",
-                    "options": ["விடை A", "விடை B", "விடை C", "விடை D"],
-                    "ans": "A",
-                    "explanation": "1-2 வரி விளக்கம்",
-                }
-            ],
-            ensure_ascii=False,
-        )
-        prompt = f"நீ TNPSC (Group 1, 2, 2A, 4) வினாத்தாள் நிபுணர். மொழி: {language}.\n{instruction}\nJSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{sample}"
-        raw = call_gemini(key, prompt)
+    while len(items) < count:
+        need = min(25, count - len(items))
+        lesson = lesson_list[batch % len(lesson_list)]
+        status.info(f"⏳ {exam} ({year_label}) — {len(items) + 1} முதல் {len(items) + need} வரை ({lesson})...")
+        part = source_txt[batch * 12000 : (batch + 1) * 15000] if source_txt else ""
+        if part:
+            task = f"கீழே உள்ள TNPSC Official PDF உரையிலிருந்து {need} அசல் MCQ கேள்விகளை எடு:\n{part}"
+        else:
+            task = f"{exam} ({year_label}) '{lesson}' பாடத்திலிருந்து மிக முக்கியமான {need} புதிய MCQ கேள்விகளை உருவாக்கு."
+        sample = '[{"q":"கேள்வி?","options":["A","B","C","D"],"ans":"A","exp":"1 வரி விளக்கம்"}]'
+        prompt = f"நீ TNPSC நிபுணர். மொழி: {language}. {task} JSON Array மட்டும் கொடு (trailing comma வேண்டாம்): {sample}"
+        raw = ask_gemini(key, prompt)
         added = 0
-        for item in parse_json_list(raw):
-            if not isinstance(item, dict):
+        for row in parse_questions_json(raw):
+            if not isinstance(row, dict):
                 continue
-            q_text = str(item.get("question", "")).strip()
-            opts = item.get("options", [])
-            if not q_text or len(opts) != 4 or q_text.lower() in seen:
+            q_txt = str(row.get("q", row.get("question", ""))).strip()
+            opts = row.get("options", [])
+            if not q_txt or len(opts) != 4 or q_txt.lower() in seen:
                 continue
-            seen.add(q_text.lower())
-            ans = str(item.get("ans", "A")).strip().upper()[:1]
-            questions.append(
+            seen.add(q_txt.lower())
+            ans = str(row.get("ans", "A")).strip().upper()[:1]
+            items.append(
                 {
-                    "q_no": len(questions) + 1,
-                    "year": str(item.get("year", year_txt)),
-                    "lesson": str(item.get("lesson", lesson)),
-                    "question": q_text,
+                    "no": len(items) + 1,
+                    "lesson": lesson,
+                    "q": q_txt,
                     "options": [str(o).strip() for o in opts],
                     "ans": ans if ans in ("A", "B", "C", "D") else "A",
-                    "explanation": str(item.get("explanation", "")).strip(),
+                    "exp": str(row.get("exp", row.get("explanation", ""))).strip(),
                 }
             )
             added += 1
         if added == 0:
             break
-        remaining = count - len(questions)
         batch += 1
-        bar.progress(min(len(questions) / count, 1.0))
-    status.success(f"✅ {len(questions)} கேள்விகள் தயார்! Option-ஐத் தொட்ட உடனேயே சரி / தவறு தெரியும்.")
-    return questions
+        bar.progress(min(len(items) / count, 1.0))
+    status.success(f"✅ {len(items)} கேள்விகள் தயார்! Option-ஐத் தொட்ட உடனேயே Right / Wrong தெரியும்.")
+    return items
 
-def render_final_summary(qs, prefix, total, correct, wrong):
-    pct = (correct / total * 100) if total else 0.0
-    st.subheader("🏁 இறுதித் தேர்வு முடிவு (Final Score & Percentage)")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("மொத்தக் கேள்விகள்", f"{total}")
-    c2.metric("சரி (Right)", f"{correct}")
-    c3.metric("தவறு (Wrong)", f"{wrong}")
-    c4.metric("சதவீதம் (%)", f"{pct:.1f}%")
-    if st.button("🔄 Quiz-ஐ மீண்டும் தொடங்கு (Reset)", key=f"{prefix}_reset"):
-        for q in qs:
-            st.session_state[f"{prefix}_q_{q['q_no']}"] = None
-        st.rerun()
 
-def render_instant_quiz(slot):
+def show_quiz(slot):
     qs = st.session_state.get(f"{slot}_qs")
     if not qs:
         return
-    prefix = f"{slot}_{st.session_state.get(f'{slot}_run', 0)}"
+    run_id = st.session_state.get(f"{slot}_id", 0)
+    prefix = f"{slot}_{run_id}"
     answered = 0
-    correct = 0
+    right = 0
     wrong = 0
-    for q in qs:
-        qn = q["q_no"]
-        st.markdown(f"**Q{qn}.** {q['question']} ({q['year']} | {q['lesson']})")
-        labels = [f"{lt}. {op}" for lt, op in zip(("A", "B", "C", "D"), q["options"])]
-        pick = st.radio(f"Q{qn}", labels, index=None, key=f"{prefix}_q_{qn}", label_visibility="collapsed")
+    for item in qs:
+        no = item["no"]
+        st.markdown(f"**Q{no}.** {item['q']} ({item['lesson']})")
+        choices = [f"{lt}. {op}" for lt, op in zip(("A", "B", "C", "D"), item["options"])]
+        pick = st.radio(f"Q{no}", choices, index=None, key=f"{prefix}_q{no}", label_visibility="collapsed")
         if pick is not None:
             answered += 1
-            is_ok = pick[:1] == q["ans"]
-            correct += int(is_ok)
-            wrong += int(not is_ok)
-            if is_ok:
-                st.success(f"✅ Right Answer! ({q['ans']}) — {q['explanation']}")
-            if not is_ok:
-                st.error(f"❌ Wrong Answer! சரியான விடை: **{q['ans']}** — {q['explanation']}")
+            if pick[:1] == item["ans"]:
+                right += 1
+                st.success(f"✅ Right Answer! ({item['ans']}) — {item['exp']}")
+            else:
+                wrong += 1
+                st.error(f"❌ Wrong Answer! சரியான விடை: {item['ans']} — {item['exp']}")
         st.divider()
     total = len(qs)
+    btn = st.button(f"📊 இறுதி மதிப்பெண் & சதவீதம் காட்டு ({answered}/{total})", key=f"{prefix}_end", use_container_width=True)
+    if btn or (total > 0 and answered == total):
+        pct = (right / total * 100) if total else 0.0
+        st.subheader("🏁 இறுதி மதிப்பெண் & சதவீதம்")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("மொத்தம்", total)
+        c2.metric("சரி (Right)", right)
+        c3.metric("தவறு (Wrong)", wrong)
+        c4.metric("சதவீதம் (%)", f"{pct:.1f}%")
+        if st.button("🔄 மீண்டும் தொடங்கு", key=f"{prefix}_rst"):
+            for item in qs:
+                st.session_state[f"{prefix}_q{item['no']}"] = None
+            st.rerun()
+
+
+def run_slot(slot, exam, year_label, lesson_list, count, source_txt=""):
+    if not api_key:
+        st.error("⚠️ மேலே இடதுபுறம் >> ஐகானைத் தட்டி Gemini API Key-ஐ உள்ளிடவும்.")
+        return
+    try:
+        st.session_state[f"{slot}_qs"] = create_quiz(api_key, exam, year_label, lesson_list, count, lang, source_txt)
+        st.session_state[f"{slot}_id"] = int(time.time())
+    except Exception as err:
+        st.error(f"பிழை: {err}")
+
+
+t_mock, t_lesson, t_official = st.tabs(("🎯 Mock Quiz", "📚 முக்கியப் பாடங்கள்", "🏛️ Official Papers"))
+
+with t_mock:
+    c1, c2 = st.columns(2)
+    yr = c1.selectbox("📅 வருடம்:", [str(y) for y in range(2026, 2011, -1)])
+    cnt = c2.selectbox("🔢 கேள்விகள்:", (10, 25, 50, 100), index=1, key="mock_n")
+    use_pdf = st.checkbox("📄 அப்லோட் செய்த Official PDF-இலிருந்து கேள்விகளை எடு")
+    pdf_txt = read_uploaded(pdf_files) if use_pdf else ""
+    if st.button(f"🚀 {exam_name} ({yr}) Mock Quiz தொடங்கு", key="go_mock", use_container_width=True):
+        run_slot("mock", exam_name, yr, LESSONS[1:], cnt, pdf_txt)
+    show_quiz("mock")
+
+with t_lesson:
+    l1, l2 = st.columns(2)
+    pick_lesson = l1.selectbox("📘 பாடம்:", LESSONS)
+    l_cnt = l2.selectbox("🔢 கேள்விகள்:", (10, 20, 25, 50), index=1, key="les_n")
+    target_lessons = LESSONS[1:] if pick_lesson == LESSONS[0] else (pick_lesson,)
+    if st.button(f"📖 {pick_lesson} Quiz தொடங்கு", key="go_les", use_container_width=True):
+        run_slot("les", exam_name, "2012-2026 PYQ", target_lessons, l_cnt)
+    show_quiz("les")
+
+with t_official:
+    link_map = dict(OFFICIAL_LINKS)
+    chosen_page = st.selectbox("📄 TNPSC Official பக்கம்:", list(link_map.keys()))
+    page_url = link_map[chosen_page]
+    st.link_button("🔗 புதிய Tab-இல் திற", page_url)
+    components.iframe(page_url, height=550, scrolling=True)
+    pdf_link = st.text_input("Official PDF URL:", value=OFFICIAL_LINKS[-1][1])
+    off_cnt = st.selectbox("🔢 PDF Quiz கேள்விகள்:", (10, 25, 50), index=0, key="off_n")
