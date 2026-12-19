@@ -1,14 +1,14 @@
-import time
+import io
 import json
 import re
+import time
 import urllib.request
-import io
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
 from pypdf import PdfReader
 
-st.set_page_config(page_title="TNPSC Group 1, 2, 2A, 4 Official Hub", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="TNPSC Group 1, 2, 2A & 4 Official Hub", page_icon="🎯", layout="wide")
 st.title("🎯 TNPSC Group 1, 2, 2A & 4 — Official Papers & Quiz Mock Hub")
 st.caption("அனைத்து முக்கியப் பாடங்கள் • Official Question Papers • உடனடி சரி/தவறு • இறுதியில் மதிப்பெண் & %")
 
@@ -37,11 +37,11 @@ IMPORTANT_LESSONS = (
 )
 
 OFFICIAL_PAGES = (
-    ("TNPSC Objective Papers & Answer Keys (2009–2026)", "https://www.tnpsc.gov.in/english/answerkeys.aspx"),
-    ("TNPSC Tamil Answer Keys & Papers", "https://www.tnpsc.gov.in/tamil/answerkeys.aspx"),
-    ("TNPSC Previous Year Question Papers Archive", "https://www.tnpsc.gov.in/english/previous-questions.html"),
-    ("TNPSC Descriptive Papers (Mains)", "https://www.tnpsc.gov.in/English/descriptive-questions.html"),
-    ("TNPSC Group 4 Official Model Paper PDF", "https://www.tnpsc.gov.in/static_pdf/syllabus/Model_Question_Paper_Group_IV.pdf"),
+    ("TNPSC Objective Papers & Answer Keys", "https://tnpsc.gov.in"),
+    ("TNPSC Tamil Answer Keys & Papers", "https://tnpsc.gov.in"),
+    ("TNPSC Previous Year Question Papers Archive", "https://tnpsc.gov.in"),
+    ("TNPSC Descriptive Papers (Mains)", "https://tnpsc.gov.in"),
+    ("TNPSC Group 4 Official Model Paper PDF", "https://tnpsc.gov.in"),
 )
 
 with st.sidebar:
@@ -55,7 +55,6 @@ with st.sidebar:
         accept_multiple_files=True,
     )
 
-
 def extract_pdf_bytes(raw_bytes):
     texts = []
     reader = PdfReader(io.BytesIO(raw_bytes))
@@ -64,7 +63,6 @@ def extract_pdf_bytes(raw_bytes):
         if content:
             texts.append(content)
     return "\n".join(texts)
-
 
 def read_uploaded_pdfs(files):
     parts = []
@@ -75,12 +73,10 @@ def read_uploaded_pdfs(files):
             st.warning(f"PDF வாசிப்புப் பிழை: {err}")
     return "\n".join(parts)
 
-
 def fetch_official_pdf(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         return extract_pdf_bytes(resp.read())
-
 
 def parse_json_list(text):
     raw = text.strip()
@@ -103,7 +99,6 @@ def parse_json_list(text):
         if items:
             return items
         raise ValueError("சரியான JSON வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
-
 
 def call_gemini(key, prompt):
     client = genai.Client(api_key=key)
@@ -139,7 +134,6 @@ def call_gemini(key, prompt):
                 break
     raise RuntimeError(f"Models: {found[:10]} | Errors: {errors[:3]}")
 
-
 def generate_questions(key, exam, year_txt, lessons, count, language, source_text=""):
     questions = []
     seen = set()
@@ -154,14 +148,11 @@ def generate_questions(key, exam, year_txt, lessons, count, language, source_tex
         status.info(f"⏳ {exam} ({year_txt}) — கேள்விகள் {start_no}–{start_no + take - 1} ({lesson})...")
         avoid = ", ".join(list(seen)[-12:]) if seen else "None"
         excerpt = source_text[batch * 12000 : (batch + 1) * 15000] if source_text else ""
-        if excerpt:
-            instruction = f"கீழே உள்ள TNPSC Official வினாத்தாள் உரையிலிருந்து {take} அசல் MCQ கேள்விகளை எடு:\n{excerpt}"
-        else:
-            instruction = (
-                f"{exam} ({year_txt}) பாடத்திட்டத்தின் '{lesson}' பாடத்திலிருந்து "
-                f"தேர்வுக்கு மிக முக்கியமான, repeat ஆகாத {take} MCQ கேள்விகளை உருவாக்கு "
-                f"(தவிர்க்க வேண்டியவை: {avoid})."
-            )
+        instruction = (
+            f"கீழே உள்ள TNPSC Official வினாத்தாள் உரையிலிருந்து {take} அசல் MCQ கேள்விகளை எடு:\n{excerpt}"
+            if excerpt
+            else f"{exam} ({year_txt}) பாடத்திட்டத்தின் '{lesson}' பாடத்திலிருந்து மிக முக்கியமான, repeat ஆகாத {take} MCQ கேள்விகளை உருவாக்கு (தவிர்க்க: {avoid})."
+        )
         sample = json.dumps(
             [
                 {
@@ -176,11 +167,7 @@ def generate_questions(key, exam, year_txt, lessons, count, language, source_tex
             ],
             ensure_ascii=False,
         )
-        prompt = (
-            f"நீ TNPSC (Group 1, 2, 2A, 4) வினாத்தாள் நிபுணர். மொழி: {language}.\n"
-            f"{instruction}\n"
-            f"கண்டிப்பாக JSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{sample}"
-        )
+        prompt = f"நீ TNPSC (Group 1, 2, 2A, 4) வினாத்தாள் நிபுணர். மொழி: {language}.\n{instruction}\nJSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{sample}"
         raw = call_gemini(key, prompt)
         added = 0
         for item in parse_json_list(raw):
@@ -212,6 +199,18 @@ def generate_questions(key, exam, year_txt, lessons, count, language, source_tex
     status.success(f"✅ {len(questions)} கேள்விகள் தயார்! Option-ஐத் தொட்ட உடனேயே சரி / தவறு தெரியும்.")
     return questions
 
+def render_final_summary(qs, prefix, total, correct, wrong):
+    pct = (correct / total * 100) if total else 0.0
+    st.subheader("🏁 இறுதித் தேர்வு முடிவு (Final Score & Percentage)")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("மொத்தக் கேள்விகள்", f"{total}")
+    c2.metric("சரி (Right)", f"{correct}")
+    c3.metric("தவறு (Wrong)", f"{wrong}")
+    c4.metric("சதவீதம் (%)", f"{pct:.1f}%")
+    if st.button("🔄 Quiz-ஐ மீண்டும் தொடங்கு (Reset)", key=f"{prefix}_reset"):
+        for q in qs:
+            st.session_state[f"{prefix}_q_{q['q_no']}"] = None
+        st.rerun()
 
 def render_instant_quiz(slot):
     qs = st.session_state.get(f"{slot}_qs")
@@ -223,32 +222,17 @@ def render_instant_quiz(slot):
     wrong = 0
     for q in qs:
         qn = q["q_no"]
-        st.markdown(f"**Q{qn}.** {q['question']}  \n`{q['year']} | {q['lesson']}`")
+        st.markdown(f"**Q{qn}.** {q['question']} ({q['year']} | {q['lesson']})")
         labels = [f"{lt}. {op}" for lt, op in zip(("A", "B", "C", "D"), q["options"])]
-        pick = st.radio(
-            f"Q{qn}",
-            labels,
-            index=None,
-            key=f"{prefix}_q_{qn}",
-            label_visibility="collapsed",
-        )
+        pick = st.radio(f"Q{qn}", labels, index=None, key=f"{prefix}_q_{qn}", label_visibility="collapsed")
         if pick is not None:
             answered += 1
-            if pick[:1] == q["ans"]:
-                correct += 1
+            is_ok = pick[:1] == q["ans"]
+            correct += int(is_ok)
+            wrong += int(not is_ok)
+            if is_ok:
                 st.success(f"✅ Right Answer! ({q['ans']}) — {q['explanation']}")
-            else:
-                wrong += 1
+            if not is_ok:
                 st.error(f"❌ Wrong Answer! சரியான விடை: **{q['ans']}** — {q['explanation']}")
         st.divider()
-
     total = len(qs)
-    all_done = total > 0 and answered == total
-    show_now = st.button(
-        f"📊 இறுதி மதிப்பெண் & சதவீதம் காட்டு ({answered}/{total} பதிலளிக்கப்பட்டது)",
-        key=f"{prefix}_score_btn",
-        use_container_width=True,
-    )
-    if all_done or show_now:
-        pct = (correct / total * 100) if total else 0.0
-        st.subheader("🏁 இறுதித் தேர்வு முடிவு (Final Score & Percentage)")
