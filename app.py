@@ -37,6 +37,13 @@ TNPSC_UNITS = (
     "General English",
 )
 
+MODEL_TOPICS = (
+    "2026+ High-Probability Model Questions",
+    "Tamil Nadu Govt Schemes & Current Affairs",
+    "Unit 8 & Unit 9 Expected Questions",
+    "Aptitude & Mental Ability Shortcut Quiz",
+)
+
 with st.sidebar:
     st.header("⚙️ TNPSC அமைப்புகள்")
     api_key = st.text_input("🔑 Gemini API Key:", type="password")
@@ -181,66 +188,53 @@ def show_quiz(qs, title, prefix):
         st.rerun()
 
 
-def start_slot(slot, exam, yr, units, cnt, pdf_txt=""):
-    if not api_key:
-        st.error("⚠️ மேலே இடதுபுறம் >> ஐகானைத் தட்டி Gemini API Key-ஐ உள்ளிடவும்!")
-        return
-    try:
-        qs = build_quiz(api_key, exam, yr, units, cnt, lang, pdf_txt)
-        st.session_state[f"{slot}_qs"] = qs
-        st.session_state[f"{slot}_title"] = f"{exam}_{yr}_{len(qs)}Qs"
-        st.session_state[f"{slot}_run"] = int(time.time())
-    except Exception as err:
-        st.error(f"பிழை: {err}")
+def render_tab(slot, tab):
+    with tab:
+        exam, yr, units, cnt, pdf_txt, btn_text = target_exam, str(current_year), TNPSC_UNITS, 25, "", "Quiz தொடங்கு"
+        if slot == "t1":
+            c1, c2 = st.columns(2)
+            yr = c1.selectbox("📅 வருடம்:", [str(y) for y in range(2026, 2014, -1)])
+            cnt = c2.selectbox("🔢 கேள்விகள்:", (10, 25, 50, 100), index=1, key="c1")
+            use_pdf = st.checkbox("📄 அப்லோட் செய்த TNPSC PDF-இலிருந்து எடு")
+            pdf_txt = get_pdf_text(uploaded_files) if use_pdf else ""
+            btn_text = f"🚀 {target_exam} ({yr}) Quiz தொடங்கு"
+        elif slot == "t2":
+            m1, m2, m3 = st.columns(3)
+            picked = m1.multiselect("📚 தேர்வுகள்:", TNPSC_EXAMS[:-1], default=TNPSC_EXAMS[:3])
+            rng = m2.slider("📅 PYQ வருடம்:", 2015, 2026, (2018, 2026))
+            cnt = m3.selectbox("🔢 கேள்விகள்:", (10, 20, 25, 50), index=1, key="c2")
+            exam, yr = ", ".join(picked) or "All TNPSC", f"{rng[0]}-{rng[1]}"
+            btn_text = f"🎯 All-TNPSC PYQ Mock தொடங்கு ({cnt} Qs)"
+        elif slot == "t3":
+            u1, u2 = st.columns(2)
+            upick = u1.selectbox("📘 Unit:", TNPSC_UNITS)
+            cnt = u2.selectbox("🔢 கேள்விகள்:", (10, 20, 25, 50), index=0, key="c3")
+            yr, units, btn_text = "2015-2026 PYQ", (upick,), f"📖 {upick} Quiz தொடங்கு"
+        else:
+            p1, p2 = st.columns(2)
+            fmode = p1.selectbox("🎯 வகை:", MODEL_TOPICS)
+            cnt = p2.selectbox("🔢 கேள்விகள்:", (10, 20, 25), index=0, key="c4")
+            units, btn_text = (fmode,), f"🔮 {fmode} Quiz தொடங்கு"
+        if st.button(btn_text, key=f"btn_{slot}", use_container_width=True):
+            if not api_key:
+                st.error("⚠️ மேலே இடதுபுறம் >> ஐகானைத் தட்டி Gemini API Key-ஐ உள்ளிடவும்!")
+            else:
+                try:
+                    qs = build_quiz(api_key, exam, yr, units, cnt, lang, pdf_txt)
+                    st.session_state[f"{slot}_qs"] = qs
+                    st.session_state[f"{slot}_title"] = f"{exam}_{yr}_{len(qs)}Qs"
+                    st.session_state[f"{slot}_run"] = int(time.time())
+                except Exception as err:
+                    st.error(f"பிழை: {err}")
+        if st.session_state.get(f"{slot}_qs"):
+            show_quiz(st.session_state[f"{slot}_qs"], st.session_state[f"{slot}_title"], f"{slot}_{st.session_state[f'{slot}_run']}")
 
 
-t1, t2, t3, t4 = st.tabs((
+tabs = st.tabs((
     "📜 வருட வினாத்தாள் Quiz",
     "⏱️ அனைத்து TNPSC PYQ Mock",
     "📖 Unit 1–10 & பொதுத் தமிழ்",
     "🔮 2026+ மாடல் & CA",
 ))
-
-with t1:
-    c1, c2 = st.columns(2)
-    yr1 = c1.selectbox("📅 வருடம்:", [str(y) for y in range(2026, 2014, -1)])
-    cnt1 = c2.selectbox("🔢 கேள்விகள்:", (10, 25, 50, 100), index=1)
-    use_pdf = st.checkbox("📄 அப்லோட் செய்த TNPSC PDF-இலிருந்து எடு")
-    if st.button(f"🚀 {target_exam} ({yr1}) Quiz தொடங்கு", use_container_width=True):
-        ptxt = get_pdf_text(uploaded_files) if use_pdf else ""
-        if use_pdf and not ptxt.strip():
-            st.error("⚠️ Sidebar-ல் PDF அப்லோட் செய்யப்படவில்லை!")
-        else:
-            start_slot("t1", target_exam, yr1, TNPSC_UNITS, cnt1, ptxt)
-    if st.session_state.get("t1_qs"):
-        show_quiz(st.session_state["t1_qs"], st.session_state["t1_title"], f"t1_{st.session_state['t1_run']}")
-
-with t2:
-    m1, m2, m3 = st.columns(3)
-    picked = m1.multiselect("📚 தேர்வுகள்:", TNPSC_EXAMS[:-1], default=TNPSC_EXAMS[:3])
-    rng = m2.slider("📅 PYQ வருடம்:", 2015, 2026, (2018, 2026))
-    cnt2 = m3.selectbox("🔢 கேள்விகள்:", (10, 20, 25, 50), index=1, key="c2")
-    if st.button(f"🎯 All-TNPSC PYQ Mock தொடங்கு ({cnt2} Qs)", use_container_width=True):
-        start_slot("t2", ", ".join(picked) or "All TNPSC", f"{rng[0]}-{rng[1]}", TNPSC_UNITS, cnt2)
-    if st.session_state.get("t2_qs"):
-        show_quiz(st.session_state["t2_qs"], st.session_state["t2_title"], f"t2_{st.session_state['t2_run']}")
-
-with t3:
-    u1, u2 = st.columns(2)
-    upick = u1.selectbox("📘 Unit:", TNPSC_UNITS)
-    cnt3 = u2.selectbox("🔢 கேள்விகள்:", (10, 20, 25, 50), index=0, key="c3")
-    if st.button(f"📖 {upick} Quiz தொடங்கு", use_container_width=True):
-        start_slot("t3", target_exam, "2015-2026 PYQ", (upick,), cnt3)
-    if st.session_state.get("t3_qs"):
-        show_quiz(st.session_state["t3_qs"], st.session_state["t3_title"], f"t3_{st.session_state['t3_run']}")
-
-with t4:
-    p1, p2 = st.columns(2)
-    fmode = p1.selectbox("🎯 வகை:", (
-        "2026+ High-Probability Model Questions",
-        "Tamil Nadu Govt Schemes & Current Affairs",
-        "Unit 8 & Unit 9 Expected Questions",
-        "Aptitude & Mental Ability Shortcut Quiz",
-    ))
-    cnt4 = p2.selectbox("🔢 கேள்விகள்:", (10, 20, 25), index=0, key="c4")
-    if st.button(f"🔮 {fmode} Quiz தொடங்கு", use_container_width=True):
+for slot_id, tab_obj in zip(("t1", "t2", "t3", "t4"), tabs):
+    render_tab(slot_id, tab_obj)
