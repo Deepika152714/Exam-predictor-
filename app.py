@@ -1,5 +1,6 @@
 import time
 import json
+import re
 import datetime
 import streamlit as st
 from google import genai
@@ -73,8 +74,19 @@ def parse_json_list(text):
     s = text.strip()
     i, j = s.find("["), s.rfind("]")
     if i != -1 and j > i:
-        data = json.loads(s[i : j + 1])
-        return data if isinstance(data, list) else []
+        chunk = re.sub(r",\s*([\]}])", r"\1", s[i : j + 1])
+        try:
+            data = json.loads(chunk)
+            return data if isinstance(data, list) else []
+        except json.JSONDecodeError:
+            objs = []
+            for m in re.finditer(r"\{[^{}]*\}", chunk, re.DOTALL):
+                try:
+                    objs.append(json.loads(re.sub(r",\s*\}", "}", m.group(0))))
+                except Exception:
+                    continue
+            if objs:
+                return objs
     raise ValueError("சரியான JSON வரவில்லை. மீண்டும் முயற்சிக்கவும்.")
 
 
@@ -130,7 +142,7 @@ def build_quiz(key, exam, yr, units, total, language, pdf_txt=""):
             [{"q_no": sno, "year": str(yr), "topic": unit, "question": "கேள்வி?", "options": ["A பதில்", "B பதில்", "C பதில்", "D பதில்"], "ans": "A", "explanation": "விளக்கம்"}],
             ensure_ascii=False,
         )
-        raw = call_gemini(key, f"நீ TNPSC வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n{src}\nJSON Array மட்டும் கொடு:\n{schema}")
+        raw = call_gemini(key, f"நீ TNPSC வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n{src}\nJSON Array மட்டும் கொடு (trailing comma வேண்டாம்):\n{schema}")
         added = 0
         for item in parse_json_list(raw):
             if not isinstance(item, dict):
@@ -226,15 +238,3 @@ def render_tab(slot, tab):
                     st.session_state[f"{slot}_run"] = int(time.time())
                 except Exception as err:
                     st.error(f"பிழை: {err}")
-        if st.session_state.get(f"{slot}_qs"):
-            show_quiz(st.session_state[f"{slot}_qs"], st.session_state[f"{slot}_title"], f"{slot}_{st.session_state[f'{slot}_run']}")
-
-
-tabs = st.tabs((
-    "📜 வருட வினாத்தாள் Quiz",
-    "⏱️ அனைத்து TNPSC PYQ Mock",
-    "📖 Unit 1–10 & பொதுத் தமிழ்",
-    "🔮 2026+ மாடல் & CA",
-))
-for slot_id, tab_obj in zip(("t1", "t2", "t3", "t4"), tabs):
-    render_tab(slot_id, tab_obj)
