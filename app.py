@@ -7,37 +7,56 @@ from google import genai
 from pypdf import PdfReader
 from fpdf import FPDF
 
-st.set_page_config(page_title="All India Exam AI Predictor", page_icon="🎯", layout="wide")
-st.title("🎯 All India Competitive Exam AI Predictor & PYQ Mock Hub")
-st.caption("TNPSC | SSC | RRB | UPSC - 2015–2026 Previous Year Mock Tests, Instant Answer Quiz, Maths, Reasoning & Current Affairs")
+st.set_page_config(page_title="TNPSC Exam AI Mock Hub", page_icon="🎯", layout="wide")
+st.title("🎯 TNPSC Exam AI Predictor & PYQ Quiz Mock Hub")
+st.caption("Group 1, 2, 2A, 4, VAO & Technical Posts - 2015–2026 Question Papers, Instant Answer Quiz & % Score")
+
+TNPSC_EXAMS = [
+    "TNPSC Group 4 & VAO",
+    "TNPSC Group 2 & 2A (Prelims)",
+    "TNPSC Group 2 & 2A (Mains)",
+    "TNPSC Group 1 (Prelims)",
+    "TNPSC Combined Technical Services (CTS)",
+    "TNPSC Combined Engineering Services (CESE)",
+    "TNPSC Agricultural Officer / Horticulture",
+    "TNPSC Assistant Public Prosecutor (APP)",
+    "TNPSC Jailor / Forest Apprentice",
+    "All TNPSC Exams (Mixed PYQ)",
+]
+
+TNPSC_UNITS = [
+    "All Units (Full TNPSC Mock)",
+    "Unit 1: General Science",
+    "Unit 2: Current Events",
+    "Unit 3: Geography of India & Tamil Nadu",
+    "Unit 4: History and Culture of India",
+    "Unit 5: Indian Polity",
+    "Unit 6: Indian Economy",
+    "Unit 7: Indian National Movement",
+    "Unit 8: History, Culture, Heritage & Socio-Political Movements in Tamil Nadu",
+    "Unit 9: Development Administration in Tamil Nadu",
+    "Unit 10: Aptitude & Mental Ability (Maths)",
+    "General Tamil (பொதுத் தமிழ்)",
+    "General English",
+]
 
 with st.sidebar:
-    st.header("⚙️ அமைப்புகள் (Settings)")
+    st.header("⚙️ TNPSC அமைப்புகள்")
     api_key = st.text_input("🔑 Gemini API Key:", type="password")
-    exam_choice = st.selectbox(
-        "📚 பிரபலமான தேர்வுகள்:",
-        [
-            "TNPSC (Group 1, 2, 2A, 4)",
-            "SSC (CGL, CHSL, MTS, GD)",
-            "RRB (NTPC, Group D, ALP)",
-            "UPSC (Civil Services / CSAT)",
-            "IBPS / SBI Banking Exams",
-            "மற்ற தேர்வுகள்"
-        ]
-    )
-    custom_query = st.text_input(
-        "🔍 குறிப்பிட்ட தேர்வு / பதவி (Optional):",
-        placeholder="உதா: TNPSC Group 4, SSC CGL Tier 1, RRB NTPC..."
+    exam_choice = st.selectbox("📚 TNPSC தேர்வு:", TNPSC_EXAMS)
+    custom_post = st.text_input(
+        "🔍 வேறு TNPSC பதவி (Optional):",
+        placeholder="உதா: Group 3, Group 5A, Librarian...",
     )
     lang = st.radio("🌐 மொழி (Language):", ["தமிழ் (Tamil)", "ஆங்கிலம் (English)"], horizontal=True)
     st.divider()
     uploaded_files = st.file_uploader(
-        "📄 ஒரிஜினல் வினாத்தாள் PDF (Optional)",
+        "📄 TNPSC Official PDF வினாத்தாள் (Optional)",
         type="pdf",
-        accept_multiple_files=True
+        accept_multiple_files=True,
     )
 
-target_exam = custom_query.strip() if custom_query.strip() != "" else exam_choice
+target_exam = custom_post.strip() if custom_post.strip() else exam_choice
 current_year = datetime.date.today().year
 
 
@@ -57,9 +76,10 @@ def get_pdf_text(files):
 
 
 def extract_json_array(raw_text):
+    fence = chr(96) * 3
     cleaned = raw_text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
+    cleaned = re.sub(rf"^{fence}(?:json)?\s*", "", cleaned)
+    cleaned = re.sub(rf"\s*{fence}$", "", cleaned)
     try:
         data = json.loads(cleaned)
         return data if isinstance(data, list) else []
@@ -91,7 +111,7 @@ def generate_smart(key, prompt, is_json=False):
                 response = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
-                    config=config
+                    config=config,
                 )
                 return response.text
             except Exception as e:
@@ -118,15 +138,17 @@ def normalize_questions(items, existing_seen, start_index):
         raw_ans = str(item.get("ans", "A")).strip().upper()
         ans_letter = raw_ans[0] if raw_ans and raw_ans[0] in letters else "A"
         existing_seen.add(q_clean.lower())
-        valid.append({
-            "q_no": start_index + len(valid),
-            "year": str(item.get("year", "")),
-            "topic": str(item.get("topic", "")),
-            "question": q_clean,
-            "options": [str(opt).strip() for opt in options],
-            "ans": ans_letter,
-            "explanation": str(item.get("explanation", "")).strip()
-        })
+        valid.append(
+            {
+                "q_no": start_index + len(valid),
+                "year": str(item.get("year", "")),
+                "topic": str(item.get("topic", "")),
+                "question": q_clean,
+                "options": [str(opt).strip() for opt in options],
+                "ans": ans_letter,
+                "explanation": str(item.get("explanation", "")).strip(),
+            }
+        )
     return valid
 
 
@@ -149,14 +171,21 @@ def create_pdf_bytes(title, content_text):
     pdf.set_auto_page_break(auto=True, margin=15)
     clean_text = content_text.replace("**", "").replace("###", "").replace("##", "").replace("#", "")
     pdf.set_font("Helvetica", "B", 13)
-    pdf.cell(0, 10, title.encode("latin-1", "replace").decode("latin-1"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.cell(
+        0,
+        10,
+        title.encode("latin-1", "replace").decode("latin-1"),
+        new_x="LMARGIN",
+        new_y="NEXT",
+        align="C",
+    )
     pdf.ln(4)
     pdf.set_font("Helvetica", size=10)
     pdf.multi_cell(0, 6, clean_text.encode("latin-1", "replace").decode("latin-1"))
     return bytes(pdf.output())
 
 
-def render_quiz_widget(qs_list, p_title, state_prefix, neg_mark=0.0):
+def render_quiz_widget(qs_list, p_title, state_prefix):
     letters = ["A", "B", "C", "D"]
     answered_count = 0
     correct_count = 0
@@ -165,7 +194,7 @@ def render_quiz_widget(qs_list, p_title, state_prefix, neg_mark=0.0):
     for q in qs_list:
         q_no = q["q_no"]
         meta_parts = [p for p in [q.get("year"), q.get("topic")] if p]
-        meta_badge = f" `{' | '.join(meta_parts)}`" if meta_parts else ""
+        meta_badge = f" ({' | '.join(meta_parts)})" if meta_parts else ""
         st.markdown(f"**Q{q_no}.** {q['question']}{meta_badge}")
 
         labels = [f"{letters[i]}. {q['options'][i]}" for i in range(4)]
@@ -174,7 +203,7 @@ def render_quiz_widget(qs_list, p_title, state_prefix, neg_mark=0.0):
             options=labels,
             index=None,
             key=f"{state_prefix}_q_{q_no}",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
 
         if choice is not None:
@@ -189,75 +218,62 @@ def render_quiz_widget(qs_list, p_title, state_prefix, neg_mark=0.0):
         st.divider()
 
     total_qs = len(qs_list)
-    raw_score = correct_count - (wrong_count * neg_mark)
     accuracy = (correct_count / answered_count * 100) if answered_count > 0 else 0.0
-    overall_pct = (max(raw_score, 0.0) / total_qs * 100) if total_qs > 0 else 0.0
+    overall_pct = (correct_count / total_qs * 100) if total_qs > 0 else 0.0
 
-    st.subheader(f"📊 மதிப்பெண் சுருக்கம் — {p_title}")
+    st.subheader(f"📊 TNPSC மதிப்பெண் சுருக்கம் — {p_title}")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("பதிலளித்தவை", f"{answered_count} / {total_qs}")
     c2.metric("சரி / தவறு", f"{correct_count} / {wrong_count}")
-    c3.metric("மதிப்பெண்", f"{raw_score:.2f} / {total_qs}")
+    c3.metric("மதிப்பெண் (No Neg)", f"{correct_count} / {total_qs}")
     c4.metric("சதவீதம் (%)", f"{overall_pct:.1f}%", delta=f"Accuracy: {accuracy:.1f}%")
 
-    if st.button("🔄 இந்தத் தேர்வை மீண்டும் தொடங்கு (Reset Quiz)", key=f"{state_prefix}_reset"):
+    if st.button("🔄 இந்த Quiz-ஐ மீண்டும் தொடங்கு (Reset)", key=f"{state_prefix}_reset"):
         for q in qs_list:
             st.session_state.pop(f"{state_prefix}_q_{q['q_no']}", None)
         st.rerun()
 
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
-    "📜 2015–2026 Official Papers",
-    "⏱️ PYQ Mock Test (2015–2026)",
-    "🔮 மாடல் & 2026+ கணிப்பு",
-    "📚 Topic-Wise Notes & Qs",
-    "➗ Maths & Aptitude",
-    "🧠 Reasoning",
-    "📰 Current Affairs (2026+)"
-])
-
-with tab1:
-    st.subheader("📜 2015 – 2026 Official Question Papers (Instant Answer Quiz + % Score)")
-    st.info(
-        "Official வினாத்தாள் தரத்தில் **Repeat ஆகாத தனித்துவமான கேள்விகள்** உருவாக்கப்படும். "
-        "Option-ஐ கிளிக் செய்த உடனேயே **சரி / தவறு & விளக்கம்** தெரியும்; இறுதியில் **மதிப்பெண் & சதவீதம் (%)** காட்டப்படும்."
-    )
-
-    col_p1, col_p2, col_p3 = st.columns(3)
-    with col_p1:
-        paper_year = st.selectbox("📅 வினாத்தாள் வருடம் (Year):", [str(y) for y in range(2026, 2014, -1)])
-    with col_p2:
-        paper_shift = st.text_input(
-            "📝 குறிப்பிட்ட தேர்வு / Shift (Optional):",
-            placeholder="உதா: Group 4, CGL Tier 1, NTPC CBT 1"
+def build_quiz_prompt(exam_name, year_info, unit_name, count, language, avoid_text, start_no, pdf_chunk=""):
+    if pdf_chunk:
+        source_line = (
+            f"கீழே உள்ள TNPSC Official PDF உரையிலிருந்து வரிசை எண் {start_no} முதல் "
+            f"{count} அசல் கேள்விகளை அப்படியே எடு:\n{pdf_chunk}"
         )
-    with col_p3:
-        paper_q_count = st.selectbox("🔢 மொத்த கேள்விகள் (Questions):", [25, 50, 100, 200], index=0)
-
-    use_uploaded_pdf = st.checkbox(
-        "📄 Sidebar-ல் அப்லோட் செய்த ஒரிஜினல் PDF வினாத்தாளிலிருந்து கேள்விகளை எடு",
-        value=False
+    else:
+        source_line = (
+            f"TNPSC ({exam_name}) {year_info} வினாத்தாள் தரத்தில் '{unit_name}' பகுதியில் இருந்து "
+            f"{count} முற்றிலும் புதிய, repeat ஆகாத Multiple Choice கேள்விகளை உருவாக்கு. "
+            f"ஏற்கனவே கேட்ட கேள்விகள் (தவிர்க்கவும்): [{avoid_text}]"
+        )
+    schema = (
+        '[{"q_no": '
+        + str(start_no)
+        + ', "year": "'
+        + str(year_info)
+        + '", "topic": "'
+        + str(unit_name)
+        + '", "question": "கேள்வி?", '
+        '"options": ["Option A", "Option B", "Option C", "Option D"], '
+        '"ans": "A", "explanation": "1-2 வரி விளக்கம்"}]'
+    )
+    return (
+        f"நீ TNPSC போட்டித் தேர்வு வினாத்தாள் ஆய்வாளர். மொழி: {language}.\n"
+        f"{source_line}\n"
+        f"கண்டிப்பாக கீழ்க்கண்ட JSON Array வடிவத்தில் மட்டுமே கொடு:\n{schema}"
     )
 
-    if st.button(f"🚀 {paper_year} Official வினாத்தாள் & Instant Quiz உருவாக்கு ({paper_q_count} Qs)", use_container_width=True):
-        if not api_key:
-            st.error("⚠️ Sidebar-ல் உங்களது Gemini API Key-ஐ உள்ளிடவும்!")
-        else:
-            pdf_text = get_pdf_text(uploaded_files) if use_uploaded_pdf else ""
-            if use_uploaded_pdf and not pdf_text.strip():
-                st.error("⚠️ Sidebar-ல் PDF எதுவும் அப்லோட் செய்யப்படவில்லை!")
-            else:
-                all_questions = []
-                seen_questions = set()
-                batch_size = 25
-                batches = paper_q_count // batch_size
-                progress_bar = st.progress(0)
-                status_text = st.empty()
 
-                if paper_shift.strip() and paper_shift.strip().lower() not in target_exam.lower():
-                    exam_label = f"{target_exam} - {paper_shift.strip()}"
-                else:
-                    exam_label = target_exam
+def generate_quiz_batches(key, exam_name, year_info, unit_list, total_count, language, pdf_text=""):
+    all_questions = []
+    seen_questions = set()
+    remaining = total_count
+    batch_idx = 0
+    progress_bar = st.progress(0)
+    status_text = st.empty()
 
-                subject_focus_list = [
-                    "Indian Polity, Constitution & Current Affairs",
+    while remaining > 0:
+        chunk_size = min(25, remaining)
+        start_no = len(all_questions) + 1
+        focus_unit = unit_list[batch_idx % len(unit_list)]
+        status_text.info
